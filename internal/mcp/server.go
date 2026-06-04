@@ -1,0 +1,224 @@
+package mcp
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+
+	"github.com/blingmoon/agentflow/internal/api"
+)
+
+type APICall func(method, path string, in any, out any) error
+
+type request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type toolCallParams struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+type toolResult struct {
+	Content []toolContent `json:"content"`
+	IsError bool          `json:"isError,omitempty"`
+}
+
+type toolContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+func Serve(in io.Reader, out io.Writer, call APICall) error {
+	scanner := bufio.NewScanner(in)
+	writer := bufio.NewWriter(out)
+	defer writer.Flush()
+	for scanner.Scan() {
+		var req request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
+			continue
+		}
+		if req.ID == nil {
+			continue
+		}
+		res := handle(req, call)
+		data, err := json.Marshal(res)
+		if err != nil {
+			return err
+		}
+		if _, err := writer.Write(append(data, '\n')); err != nil {
+			return err
+		}
+		if err := writer.Flush(); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+func handle(req request, call APICall) response {
+	switch req.Method {
+	case "initialize":
+		return ok(req, map[string]any{
+			"protocolVersion": "2024-11-05",
+			"capabilities": map[string]any{
+				"tools": map[string]any{},
+			},
+			"serverInfo": map[string]any{"name": "agentflow", "version": "0.1.0"},
+		})
+	case "tools/list":
+		return ok(req, map[string]any{"tools": tools()})
+	case "tools/call":
+		result, err := callTool(req.Params, call)
+		if err != nil {
+			return ok(req, toolResult{IsError: true, Content: []toolContent{{Type: "text", Text: err.Error()}}})
+		}
+		return ok(req, result)
+	default:
+		return fail(req, -32601, "method not found")
+	}
+}
+
+func tools() []map[string]any {
+	return []map[string]any{
+		tool("workflow_load", "Load a YAML or JSON workflow definition", map[string]any{"path": schemaString("Workflow file path")}),
+		tool("workflow_create", "Create a workflow run", map[string]any{"workflow_id": schemaString("Workflow ID"), "context": map[string]any{"type": "object"}}),
+		tool("workflow_status", "Get workflow run status", map[string]any{"id": schemaString("Run ID")}),
+		tool("workflow_send_event", "Send an external event to a waiting node", map[string]any{"id": schemaString("Run ID"), "node_id": schemaString("Node ID"), "event": map[string]any{"type": "object"}}),
+		tool("workflow_logs", "Get workflow run logs", map[string]any{"id": schemaString("Run ID")}),
+		tool("workflow_cancel", "Cancel a workflow run", map[string]any{"id": schemaString("Run ID")}),
+	}
+}
+
+func tool(name, description string, props map[string]any) map[string]any {
+	required := make([]string, 0, len(props))
+	for key := range props {
+		if key != "context" && key != "event" {
+			required = append(required, key)
+		}
+	}
+	return map[string]any{
+		"name":        name,
+		"description": description,
+		"inputSchema": map[string]any{
+			"type":       "object",
+			"properties": props,
+			"required":   required,
+		},
+	}
+}
+
+func schemaString(description string) map[string]any {
+	return map[string]any{"type": "string", "description": description}
+}
+
+func callTool(params json.RawMessage, call APICall) (toolResult, error) {
+	var p toolCallParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return toolResult{}, err
+	}
+	var data any
+	switch p.Name {
+	case "workflow_load":
+		var args struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(p.Arguments, &args); err != nil {
+			return toolResult{}, err
+		}
+		var out api.LoadWorkflowResponse
+		err := call(http.MethodPost, "/v1/workflows/load", api.LoadWorkflowRequest{Path: args.Path}, &out)
+		data = out
+		return textResult(data), err
+	case "workflow_create":
+		var args struct {
+			WorkflowID string          `json:"workflow_id"`
+			Context    json.RawMessage `json:"context"`
+		}
+		if err := json.Unmarshal(p.Arguments, &args); err != nil {
+			return toolResult{}, err
+		}
+		var out api.CreateRunResponse
+		err := call(http.MethodPost, "/v1/runs", api.CreateRunRequest{WorkflowID: args.WorkflowID, Context: args.Context}, &out)
+		data = out
+		return textResult(data), err
+	case "workflow_status":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(p.Arguments, &args); err != nil {
+			return toolResult{}, err
+		}
+		var out any
+		err := call(http.MethodGet, "/v1/runs/"+args.ID, nil, &out)
+		data = out
+		return textResult(data), err
+	case "workflow_send_event":
+		var args struct {
+			ID     string          `json:"id"`
+			NodeID string          `json:"node_id"`
+			Event  json.RawMessage `json:"event"`
+		}
+		if err := json.Unmarshal(p.Arguments, &args); err != nil {
+			return toolResult{}, err
+		}
+		var out any
+		err := call(http.MethodPost, "/v1/runs/"+args.ID+"/events", api.SendEventRequest{NodeID: args.NodeID, Event: args.Event}, &out)
+		data = out
+		return textResult(data), err
+	case "workflow_logs":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(p.Arguments, &args); err != nil {
+			return toolResult{}, err
+		}
+		var out any
+		err := call(http.MethodGet, "/v1/runs/"+args.ID+"/logs", nil, &out)
+		data = out
+		return textResult(data), err
+	case "workflow_cancel":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(p.Arguments, &args); err != nil {
+			return toolResult{}, err
+		}
+		var out api.CancelRunResponse
+		err := call(http.MethodPost, "/v1/runs/"+args.ID+"/cancel", nil, &out)
+		data = out
+		return textResult(data), err
+	default:
+		return toolResult{}, fmt.Errorf("unknown tool %q", p.Name)
+	}
+}
+
+func textResult(value any) toolResult {
+	data, _ := json.MarshalIndent(value, "", "  ")
+	return toolResult{Content: []toolContent{{Type: "text", Text: string(data)}}}
+}
+
+func ok(req request, result any) response {
+	return response{JSONRPC: "2.0", ID: req.ID, Result: result}
+}
+
+func fail(req request, code int, message string) response {
+	return response{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: code, Message: message}}
+}

@@ -1,0 +1,23 @@
+# Go build outputs
+/bin/
+/dist/
+*.test
+*.out
+coverage.out
+
+# Local agentflow state
+*.db
+*.db-shm
+*.db-wal
+.agentflow/
+
+# Logs and temp files
+*.log
+tmp/
+temp/
+
+# OS/editor files
+.DS_Store
+.idea/
+.vscode/
+

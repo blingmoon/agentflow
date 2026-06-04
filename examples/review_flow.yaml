@@ -1,0 +1,19 @@
+id: review_flow
+name: Review Flow
+nodes:
+  - id: draft
+    name: Draft
+    run:
+      command: sh
+      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+
+  - id: review
+    name: Review
+    wait_event: true
+
+  - id: final
+    name: Final
+    run:
+      command: sh
+      args: ["-c", "echo Review event received"]
+
