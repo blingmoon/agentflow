@@ -127,3 +127,7 @@ Tests cover:
 - Scheduler state transitions for command and wait-event nodes.
 - Daemon API integration with a temporary database.
 - CLI smoke coverage with temporary files and directories.
+
+## Roadmap
+
+Expected future directions are tracked in [roadmap.md](roadmap.md). The roadmap is intentionally separate from the MVP design so future goals do not accidentally become current behavior guarantees.

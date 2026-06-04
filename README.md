@@ -243,3 +243,4 @@ go test ./...
 ```
 
 The technical design is documented in [docs/technical-design.md](docs/technical-design.md).
+Expected future directions are tracked in [docs/roadmap.md](docs/roadmap.md).
