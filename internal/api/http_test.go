@@ -31,12 +31,12 @@ nodes:
 	}
 	handler := NewHandler(st, func() {})
 	postJSON(t, handler, "/v1/workflows/load", LoadWorkflowRequest{Path: workflowPath}, http.StatusOK)
-	body := postJSON(t, handler, "/v1/runs", CreateRunRequest{WorkflowID: "flow", Context: json.RawMessage(`{"query":"x"}`)}, http.StatusAccepted)
-	var created CreateRunResponse
+	body := postJSON(t, handler, "/v1/workflow-instances", CreateWorkflowInstanceRequest{WorkflowID: "flow", Context: json.RawMessage(`{"query":"x"}`)}, http.StatusAccepted)
+	var created CreateWorkflowInstanceResponse
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/v1/runs/"+created.ID, nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/workflow-instances/"+created.ID, nil)
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, req)
 	if res.Code != http.StatusOK {
@@ -66,19 +66,19 @@ nodes:
 	}
 	handler := NewHandler(st, func() {})
 	postJSON(t, handler, "/v1/workflows/load", LoadWorkflowRequest{Path: workflowPath}, http.StatusOK)
-	body := postJSON(t, handler, "/v1/runs", CreateRunRequest{WorkflowID: "flow", Context: json.RawMessage(`{}`)}, http.StatusAccepted)
-	var created CreateRunResponse
+	body := postJSON(t, handler, "/v1/workflow-instances", CreateWorkflowInstanceRequest{WorkflowID: "flow", Context: json.RawMessage(`{}`)}, http.StatusAccepted)
+	var created CreateWorkflowInstanceResponse
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatal(err)
 	}
 
-	postJSON(t, handler, "/v1/runs/"+created.ID+"/events", SendEventRequest{NodeID: "command", Event: json.RawMessage(`{}`)}, http.StatusBadRequest)
-	postJSON(t, handler, "/v1/runs/missing/cancel", nil, http.StatusNotFound)
+	postJSON(t, handler, "/v1/workflow-instances/"+created.ID+"/events", SendEventRequest{NodeID: "command", Event: json.RawMessage(`{}`)}, http.StatusBadRequest)
+	postJSON(t, handler, "/v1/workflow-instances/missing/cancel", nil, http.StatusNotFound)
 
-	if err := st.SetRunStatus(ctx, created.ID, store.RunStatusSucceeded, ""); err != nil {
+	if err := st.SetWorkflowInstanceStatus(ctx, created.ID, store.WorkflowInstanceStatusSucceeded, ""); err != nil {
 		t.Fatal(err)
 	}
-	postJSON(t, handler, "/v1/runs/"+created.ID+"/events", SendEventRequest{NodeID: "review", Event: json.RawMessage(`{}`)}, http.StatusConflict)
+	postJSON(t, handler, "/v1/workflow-instances/"+created.ID+"/events", SendEventRequest{NodeID: "review", Event: json.RawMessage(`{}`)}, http.StatusConflict)
 }
 
 func postJSON(t *testing.T, handler http.Handler, path string, value any, want int) []byte {

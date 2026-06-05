@@ -1,6 +1,6 @@
 ---
 name: "agentflow"
-description: "Use when managing local resumable agent workflows with agentflow: load workflow definitions, create runs, poll status, send external events to waiting nodes, inspect logs, cancel runs, or design YAML/JSON workflow definitions for long-running agent tasks."
+description: "Use when managing local resumable agent workflows with agentflow: load workflow definitions, create workflow instances, poll status, send external events to waiting nodes, inspect logs, cancel instances, or design YAML/JSON workflow definitions for long-running agent tasks."
 ---
 
 # agentflow
@@ -34,17 +34,19 @@ If the daemon is installed as a user service, verify it with:
 curl http://127.0.0.1:8947/healthz
 ```
 
+agentflow assumes one daemon per SQLite database. Its scheduler uses daemon-local workflow instance locks, so multiple workflow instances can advance concurrently inside one daemon, but two daemons pointed at the same DB can still duplicate work.
+
 ## Workflow Pattern
 
 1. Load the workflow YAML/JSON with `workflow_load`.
-2. Create a run with `workflow_create` and a JSON context object.
-3. Poll `workflow_status` until the run is `succeeded`, `failed`, `canceled`, or `waiting`.
+2. Create a workflow instance with `workflow_create` and a JSON context object.
+3. Poll `workflow_status` until the workflow instance is `succeeded`, `failed`, `canceled`, or `waiting`.
 4. If a node is waiting, use `workflow_send_event` with the waiting node ID.
 5. Use `workflow_logs` whenever status is unclear or a node fails.
 
 ## Definition Guidance
 
-Keep MVP workflows linear and explicit. Use command nodes for local execution and `wait_event: true` for human, agent, or callback input.
+Use command nodes for local execution and `wait_event: true` for human, agent, or callback input. Dependencies are explicit: a node without `needs` is a root node and does not wait for earlier nodes just because it appears later in the file. Use `needs` whenever a node must wait for another node.
 
 ```yaml
 id: review_flow
@@ -58,5 +60,35 @@ nodes:
     wait_event: true
 ```
 
-Template values use `{{ workflow.key }}` from the run context.
+Template values use `{{ workflow.key }}` from the workflow instance context.
 
+Use `needs` plus `if` for agent-visible branches. Event payloads sent to a wait node are stored under `events.<node_id>`.
+
+```yaml
+id: review_branch_flow
+nodes:
+  - id: draft
+    run:
+      command: sh
+      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+
+  - id: review
+    needs: [draft]
+    wait_event: true
+
+  - id: publish
+    needs: [review]
+    if: events.review.approved == true
+    run:
+      command: sh
+      args: ["-c", "echo publish"]
+
+  - id: revise
+    needs: [review]
+    if: events.review.approved != true
+    run:
+      command: sh
+      args: ["-c", "echo revise"]
+```
+
+Conditions currently support `==` and `!=` over context paths, booleans, quoted strings, and numbers. Conditional false means the node is `skipped`; dependency failure means downstream nodes become `blocked`.

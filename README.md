@@ -6,7 +6,7 @@ The MVP is intentionally local-first:
 
 - Single-machine daemon.
 - SQLite persistence.
-- Single-process goroutine scheduler.
+- Single-process goroutine scheduler with a daemon-local worker queue.
 - YAML/JSON workflow definitions.
 - Command nodes and external-event wait nodes.
 - CLI and MCP tools sharing the same daemon API.
@@ -138,6 +138,8 @@ agentflow daemon run --db ~/.agentflow/agentflow.db
 
 The daemon listens on `127.0.0.1:8947` by default.
 
+The scheduler can advance different workflow instances concurrently inside one daemon process. It uses an in-memory workflow-instance lock before enqueueing work, so a long command in one instance does not block unrelated instances. This lock is not shared across daemon processes; running multiple daemons against the same SQLite database can still duplicate work.
+
 Optional flags:
 
 ```sh
@@ -149,7 +151,7 @@ agentflow daemon run \
 
 ## Workflow Definition
 
-Workflow definitions can be YAML or JSON. The MVP runs nodes in declaration order.
+Workflow definitions can be YAML or JSON. Dependencies are explicit: a node without `needs` is a root node. Declaration order is only a deterministic tie-breaker for the current scheduler, not an implicit dependency. Cycles are rejected during load.
 
 ```yaml
 id: research_flow
@@ -174,6 +176,40 @@ nodes:
 
 Template expressions currently support simple context lookups such as `{{ workflow.query }}`.
 
+DAG and conditional branches use `needs` and `if`:
+
+```yaml
+id: review_branch_flow
+name: Review Branch Flow
+nodes:
+  - id: draft
+    run:
+      command: sh
+      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+
+  - id: review
+    needs: [draft]
+    wait_event: true
+
+  - id: publish
+    needs: [review]
+    if: events.review.approved == true
+    run:
+      command: sh
+      args: ["-c", "echo publish"]
+
+  - id: revise
+    needs: [review]
+    if: events.review.approved != true
+    run:
+      command: sh
+      args: ["-c", "echo revise"]
+```
+
+Conditions currently support `==` and `!=` against context paths, including event payloads saved under `events.<node_id>`. A skipped conditional node has status `skipped`; a node whose dependency failed, was canceled, or was blocked has status `blocked`.
+
+Within one workflow instance, the current scheduler holds the instance lock and keeps advancing ready nodes until the instance reaches a waiting point, terminal status, noop decision, error, or safety step limit. Nodes without `needs` are semantically independent, but node-level parallel execution is a later runtime enhancement.
+
 ## CLI Usage
 
 Load a workflow:
@@ -182,28 +218,28 @@ Load a workflow:
 agentflow workflow load flow.yaml
 ```
 
-Create a run:
+Create a workflow instance:
 
 ```sh
-agentflow run create --workflow research_flow --context context.json
+agentflow instance create --workflow research_flow --context context.json
 ```
 
-Check status:
+Check instance status:
 
 ```sh
-agentflow run status <id>
+agentflow instance status <id>
 ```
 
 Send an external event to a waiting node:
 
 ```sh
-agentflow run event <id> --node review --event event.json
+agentflow instance event <id> --node review --event event.json
 ```
 
-Read logs:
+Read instance logs:
 
 ```sh
-agentflow run logs <id>
+agentflow instance logs <id>
 ```
 
 ## MCP

@@ -27,12 +27,12 @@ type LoadWorkflowResponse struct {
 	Name string `json:"name"`
 }
 
-type CreateRunRequest struct {
+type CreateWorkflowInstanceRequest struct {
 	WorkflowID string          `json:"workflow_id"`
 	Context    json.RawMessage `json:"context"`
 }
 
-type CreateRunResponse struct {
+type CreateWorkflowInstanceResponse struct {
 	ID string `json:"id"`
 }
 
@@ -41,7 +41,7 @@ type SendEventRequest struct {
 	Event  json.RawMessage `json:"event"`
 }
 
-type CancelRunResponse struct {
+type CancelWorkflowInstanceResponse struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
 }
@@ -61,11 +61,11 @@ func (h *Handler) routes() {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	h.mux.HandleFunc("POST /v1/workflows/load", h.loadWorkflow)
-	h.mux.HandleFunc("POST /v1/runs", h.createRun)
-	h.mux.HandleFunc("GET /v1/runs/{id}", h.getRun)
-	h.mux.HandleFunc("POST /v1/runs/{id}/events", h.sendEvent)
-	h.mux.HandleFunc("GET /v1/runs/{id}/logs", h.logs)
-	h.mux.HandleFunc("POST /v1/runs/{id}/cancel", h.cancelRun)
+	h.mux.HandleFunc("POST /v1/workflow-instances", h.createWorkflowInstance)
+	h.mux.HandleFunc("GET /v1/workflow-instances/{id}", h.getWorkflowInstance)
+	h.mux.HandleFunc("POST /v1/workflow-instances/{id}/events", h.sendEvent)
+	h.mux.HandleFunc("GET /v1/workflow-instances/{id}/logs", h.logs)
+	h.mux.HandleFunc("POST /v1/workflow-instances/{id}/cancel", h.cancelWorkflowInstance)
 }
 
 func (h *Handler) loadWorkflow(w http.ResponseWriter, r *http.Request) {
@@ -97,8 +97,8 @@ func (h *Handler) loadWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, LoadWorkflowResponse{ID: loaded.Definition.ID, Name: name})
 }
 
-func (h *Handler) createRun(w http.ResponseWriter, r *http.Request) {
-	var req CreateRunRequest
+func (h *Handler) createWorkflowInstance(w http.ResponseWriter, r *http.Request) {
+	var req CreateWorkflowInstanceRequest
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -122,24 +122,24 @@ func (h *Handler) createRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	runID := store.NewRunID()
-	run := store.WorkflowRun{
-		ID:         runID,
+	workflowInstanceID := store.NewWorkflowInstanceID()
+	instance := store.WorkflowInstance{
+		ID:         workflowInstanceID,
 		WorkflowID: req.WorkflowID,
-		Status:     store.RunStatusPending,
+		Status:     store.WorkflowInstanceStatusPending,
 		Context:    string(normalizedContext),
 	}
-	if err := h.store.CreateRun(r.Context(), run, workflow.InitialNodes(runID, *def)); err != nil {
+	if err := h.store.CreateWorkflowInstance(r.Context(), instance, workflow.InitialNodeInstances(workflowInstanceID, *def)); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	_ = h.store.AddLog(r.Context(), runID, "", store.LogLevelInfo, "workflow run created")
+	_ = h.store.AddLog(r.Context(), workflowInstanceID, "", store.LogLevelInfo, "workflow instance created")
 	h.wake()
-	writeJSON(w, http.StatusAccepted, CreateRunResponse{ID: runID})
+	writeJSON(w, http.StatusAccepted, CreateWorkflowInstanceResponse{ID: workflowInstanceID})
 }
 
-func (h *Handler) getRun(w http.ResponseWriter, r *http.Request) {
-	snapshot, err := h.store.GetRunSnapshot(r.Context(), r.PathValue("id"))
+func (h *Handler) getWorkflowInstance(w http.ResponseWriter, r *http.Request) {
+	snapshot, err := h.store.GetWorkflowInstanceSnapshot(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -148,7 +148,7 @@ func (h *Handler) getRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) sendEvent(w http.ResponseWriter, r *http.Request) {
-	runID := r.PathValue("id")
+	workflowInstanceID := r.PathValue("id")
 	var req SendEventRequest
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -158,16 +158,16 @@ func (h *Handler) sendEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("node_id is required"))
 		return
 	}
-	snapshot, err := h.store.GetRunSnapshot(r.Context(), runID)
+	snapshot, err := h.store.GetWorkflowInstanceSnapshot(r.Context(), workflowInstanceID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err)
 		return
 	}
-	if isTerminalRun(snapshot.Run.Status) {
-		writeError(w, http.StatusConflict, errors.New("cannot send event to a terminal run"))
+	if isTerminalWorkflowInstance(snapshot.Instance.Status) {
+		writeError(w, http.StatusConflict, errors.New("cannot send event to a terminal workflow instance"))
 		return
 	}
-	rec, err := h.store.GetWorkflowDefinition(r.Context(), snapshot.Run.WorkflowID)
+	rec, err := h.store.GetWorkflowDefinition(r.Context(), snapshot.Instance.WorkflowID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -185,15 +185,15 @@ func (h *Handler) sendEvent(w http.ResponseWriter, r *http.Request) {
 	if len(body) == 0 {
 		body = []byte("{}")
 	}
-	if err := h.store.AddEvent(r.Context(), runID, req.NodeID, string(body)); err != nil {
+	if err := h.store.AddEventInstance(r.Context(), workflowInstanceID, req.NodeID, string(body)); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := h.store.SetRunStatus(r.Context(), runID, store.RunStatusRunning, ""); err != nil {
+	if err := h.store.SetWorkflowInstanceStatus(r.Context(), workflowInstanceID, store.WorkflowInstanceStatusRunning, ""); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	_ = h.store.AddLog(r.Context(), runID, req.NodeID, store.LogLevelInfo, "external event queued")
+	_ = h.store.AddLog(r.Context(), workflowInstanceID, req.NodeID, store.LogLevelInfo, "external event queued")
 	h.wake()
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
 }
@@ -207,9 +207,9 @@ func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, logs)
 }
 
-func (h *Handler) cancelRun(w http.ResponseWriter, r *http.Request) {
-	runID := r.PathValue("id")
-	if err := h.store.SetRunStatus(r.Context(), runID, store.RunStatusCanceled, ""); err != nil {
+func (h *Handler) cancelWorkflowInstance(w http.ResponseWriter, r *http.Request) {
+	workflowInstanceID := r.PathValue("id")
+	if err := h.store.SetWorkflowInstanceStatus(r.Context(), workflowInstanceID, store.WorkflowInstanceStatusCanceled, ""); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, err)
 			return
@@ -217,8 +217,8 @@ func (h *Handler) cancelRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	_ = h.store.AddLog(r.Context(), runID, "", store.LogLevelInfo, "workflow run canceled")
-	writeJSON(w, http.StatusOK, CancelRunResponse{ID: runID, Status: store.RunStatusCanceled})
+	_ = h.store.AddLog(r.Context(), workflowInstanceID, "", store.LogLevelInfo, "workflow instance canceled")
+	writeJSON(w, http.StatusOK, CancelWorkflowInstanceResponse{ID: workflowInstanceID, Status: store.WorkflowInstanceStatusCanceled})
 }
 
 func readJSON(r *http.Request, target any) error {
@@ -252,6 +252,6 @@ func isWaitEventNode(def workflow.Definition, nodeID string) bool {
 	return false
 }
 
-func isTerminalRun(status string) bool {
-	return status == store.RunStatusSucceeded || status == store.RunStatusFailed || status == store.RunStatusCanceled
+func isTerminalWorkflowInstance(status string) bool {
+	return status == store.WorkflowInstanceStatusSucceeded || status == store.WorkflowInstanceStatusFailed || status == store.WorkflowInstanceStatusCanceled
 }

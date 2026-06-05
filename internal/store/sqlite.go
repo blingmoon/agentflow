@@ -61,7 +61,7 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL
 		)`,
-		`CREATE TABLE IF NOT EXISTS workflow_runs (
+		`CREATE TABLE IF NOT EXISTS workflow_instances (
 			id TEXT PRIMARY KEY,
 			workflow_id TEXT NOT NULL,
 			status TEXT NOT NULL,
@@ -73,8 +73,8 @@ func (s *Store) migrate(ctx context.Context) error {
 			finished_at TEXT,
 			FOREIGN KEY(workflow_id) REFERENCES workflow_definitions(id)
 		)`,
-		`CREATE TABLE IF NOT EXISTS workflow_nodes (
-			run_id TEXT NOT NULL,
+		`CREATE TABLE IF NOT EXISTS node_instances (
+			workflow_instance_id TEXT NOT NULL,
 			node_id TEXT NOT NULL,
 			status TEXT NOT NULL,
 			output TEXT NOT NULL DEFAULT '',
@@ -82,26 +82,26 @@ func (s *Store) migrate(ctx context.Context) error {
 			started_at TEXT,
 			finished_at TEXT,
 			updated_at TEXT NOT NULL,
-			PRIMARY KEY(run_id, node_id),
-			FOREIGN KEY(run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+			PRIMARY KEY(workflow_instance_id, node_id),
+			FOREIGN KEY(workflow_instance_id) REFERENCES workflow_instances(id) ON DELETE CASCADE
 		)`,
-		`CREATE TABLE IF NOT EXISTS workflow_events (
+		`CREATE TABLE IF NOT EXISTS event_instances (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			run_id TEXT NOT NULL,
+			workflow_instance_id TEXT NOT NULL,
 			node_id TEXT NOT NULL,
 			body TEXT NOT NULL,
 			created_at TEXT NOT NULL,
 			consumed INTEGER NOT NULL DEFAULT 0,
-			FOREIGN KEY(run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+			FOREIGN KEY(workflow_instance_id) REFERENCES workflow_instances(id) ON DELETE CASCADE
 		)`,
 		`CREATE TABLE IF NOT EXISTS workflow_logs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			run_id TEXT NOT NULL,
+			workflow_instance_id TEXT NOT NULL,
 			node_id TEXT NOT NULL DEFAULT '',
 			level TEXT NOT NULL,
 			message TEXT NOT NULL,
 			created_at TEXT NOT NULL,
-			FOREIGN KEY(run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
+			FOREIGN KEY(workflow_instance_id) REFERENCES workflow_instances(id) ON DELETE CASCADE
 		)`,
 		`INSERT INTO schema_version(version)
 			SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version)`,
@@ -144,25 +144,25 @@ func (s *Store) GetWorkflowDefinition(ctx context.Context, id string) (WorkflowD
 	return rec, nil
 }
 
-func (s *Store) CreateRun(ctx context.Context, run WorkflowRun, nodes []WorkflowNode) error {
+func (s *Store) CreateWorkflowInstance(ctx context.Context, instance WorkflowInstance, nodes []NodeInstance) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
-	run.CreatedAt = now
-	run.UpdatedAt = now
-	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_runs(id, workflow_id, status, context, error, created_at, updated_at)
+	instance.CreatedAt = now
+	instance.UpdatedAt = now
+	_, err = tx.ExecContext(ctx, `INSERT INTO workflow_instances(id, workflow_id, status, context, error, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		run.ID, run.WorkflowID, run.Status, run.Context, run.Error, formatTime(run.CreatedAt), formatTime(run.UpdatedAt))
+		instance.ID, instance.WorkflowID, instance.Status, instance.Context, instance.Error, formatTime(instance.CreatedAt), formatTime(instance.UpdatedAt))
 	if err != nil {
 		return err
 	}
 	for _, node := range nodes {
-		_, err = tx.ExecContext(ctx, `INSERT INTO workflow_nodes(run_id, node_id, status, output, error, updated_at)
+		_, err = tx.ExecContext(ctx, `INSERT INTO node_instances(workflow_instance_id, node_id, status, output, error, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?)`,
-			node.RunID, node.NodeID, node.Status, node.Output, node.Error, formatTime(now))
+			node.WorkflowInstanceID, node.NodeID, node.Status, node.Output, node.Error, formatTime(now))
 		if err != nil {
 			return err
 		}
@@ -170,69 +170,74 @@ func (s *Store) CreateRun(ctx context.Context, run WorkflowRun, nodes []Workflow
 	return tx.Commit()
 }
 
-func (s *Store) GetRunSnapshot(ctx context.Context, id string) (RunSnapshot, error) {
-	run, err := s.getRun(ctx, id)
+func (s *Store) GetWorkflowInstanceSnapshot(ctx context.Context, id string) (WorkflowInstanceSnapshot, error) {
+	instance, err := s.getWorkflowInstance(ctx, id)
 	if err != nil {
-		return RunSnapshot{}, err
+		return WorkflowInstanceSnapshot{}, err
 	}
-	nodes, err := s.ListNodes(ctx, id)
+	nodes, err := s.ListNodeInstances(ctx, id)
 	if err != nil {
-		return RunSnapshot{}, err
+		return WorkflowInstanceSnapshot{}, err
 	}
-	return RunSnapshot{Run: run, Nodes: nodes}, nil
+	return WorkflowInstanceSnapshot{Instance: instance, Nodes: nodes}, nil
 }
 
-func (s *Store) getRun(ctx context.Context, id string) (WorkflowRun, error) {
+func (s *Store) getWorkflowInstance(ctx context.Context, id string) (WorkflowInstance, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, workflow_id, status, context, error, created_at, updated_at, started_at, finished_at
-		FROM workflow_runs WHERE id = ?`, id)
-	var run WorkflowRun
+		FROM workflow_instances WHERE id = ?`, id)
+	var instance WorkflowInstance
 	var createdAt, updatedAt string
 	var startedAt, finishedAt sql.NullString
-	err := row.Scan(&run.ID, &run.WorkflowID, &run.Status, &run.Context, &run.Error, &createdAt, &updatedAt, &startedAt, &finishedAt)
+	err := row.Scan(&instance.ID, &instance.WorkflowID, &instance.Status, &instance.Context, &instance.Error, &createdAt, &updatedAt, &startedAt, &finishedAt)
 	if err != nil {
-		return run, err
+		return instance, err
 	}
-	run.CreatedAt = parseTime(createdAt)
-	run.UpdatedAt = parseTime(updatedAt)
-	run.StartedAt = parseNullTime(startedAt)
-	run.FinishedAt = parseNullTime(finishedAt)
-	return run, nil
+	instance.CreatedAt = parseTime(createdAt)
+	instance.UpdatedAt = parseTime(updatedAt)
+	instance.StartedAt = parseNullTime(startedAt)
+	instance.FinishedAt = parseNullTime(finishedAt)
+	return instance, nil
 }
 
-func (s *Store) ListRunnableRuns(ctx context.Context, limit int) ([]WorkflowRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, workflow_id, status, context, error, created_at, updated_at, started_at, finished_at
-		FROM workflow_runs
+func (s *Store) ListRunnableWorkflowInstances(ctx context.Context, limit int) ([]WorkflowInstance, error) {
+	query := `SELECT id, workflow_id, status, context, error, created_at, updated_at, started_at, finished_at
+		FROM workflow_instances
 		WHERE status IN (?, ?)
-		ORDER BY created_at
-		LIMIT ?`, RunStatusPending, RunStatusRunning, limit)
+		ORDER BY created_at`
+	args := []any{WorkflowInstanceStatusPending, WorkflowInstanceStatusRunning}
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var runs []WorkflowRun
+	var instances []WorkflowInstance
 	for rows.Next() {
-		run, err := scanRun(rows)
+		instance, err := scanWorkflowInstance(rows)
 		if err != nil {
 			return nil, err
 		}
-		runs = append(runs, run)
+		instances = append(instances, instance)
 	}
-	return runs, rows.Err()
+	return instances, rows.Err()
 }
 
-func (s *Store) ListNodes(ctx context.Context, runID string) ([]WorkflowNode, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id, node_id, status, output, error, started_at, finished_at, updated_at
-		FROM workflow_nodes WHERE run_id = ? ORDER BY rowid`, runID)
+func (s *Store) ListNodeInstances(ctx context.Context, workflowInstanceID string) ([]NodeInstance, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT workflow_instance_id, node_id, status, output, error, started_at, finished_at, updated_at
+		FROM node_instances WHERE workflow_instance_id = ? ORDER BY rowid`, workflowInstanceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var nodes []WorkflowNode
+	var nodes []NodeInstance
 	for rows.Next() {
-		var node WorkflowNode
+		var node NodeInstance
 		var startedAt, finishedAt sql.NullString
 		var updatedAt string
-		if err := rows.Scan(&node.RunID, &node.NodeID, &node.Status, &node.Output, &node.Error, &startedAt, &finishedAt, &updatedAt); err != nil {
+		if err := rows.Scan(&node.WorkflowInstanceID, &node.NodeID, &node.Status, &node.Output, &node.Error, &startedAt, &finishedAt, &updatedAt); err != nil {
 			return nil, err
 		}
 		node.StartedAt = parseNullTime(startedAt)
@@ -243,97 +248,97 @@ func (s *Store) ListNodes(ctx context.Context, runID string) ([]WorkflowNode, er
 	return nodes, rows.Err()
 }
 
-func (s *Store) SetRunStatus(ctx context.Context, runID, status, message string) error {
+func (s *Store) SetWorkflowInstanceStatus(ctx context.Context, workflowInstanceID, status, message string) error {
 	now := time.Now().UTC()
 	var startedAt any = nil
 	var finishedAt any = nil
-	if status == RunStatusRunning {
+	if status == WorkflowInstanceStatusRunning {
 		startedAt = formatTime(now)
 	}
-	if isTerminalRun(status) {
+	if isTerminalWorkflowInstance(status) {
 		finishedAt = formatTime(now)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE workflow_runs
+	res, err := s.db.ExecContext(ctx, `UPDATE workflow_instances
 		SET status = ?,
 			error = CASE WHEN ? != '' THEN ? ELSE error END,
 			updated_at = ?,
 			started_at = COALESCE(started_at, ?),
 			finished_at = COALESCE(finished_at, ?)
-		WHERE id = ?`, status, message, message, formatTime(now), startedAt, finishedAt, runID)
+		WHERE id = ?`, status, message, message, formatTime(now), startedAt, finishedAt, workflowInstanceID)
 	return requireUpdated(res, err)
 }
 
-func (s *Store) UpdateRunContext(ctx context.Context, runID, contextJSON string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE workflow_runs SET context = ?, updated_at = ? WHERE id = ?`,
-		contextJSON, formatTime(time.Now().UTC()), runID)
+func (s *Store) UpdateWorkflowInstanceContext(ctx context.Context, workflowInstanceID, contextJSON string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE workflow_instances SET context = ?, updated_at = ? WHERE id = ?`,
+		contextJSON, formatTime(time.Now().UTC()), workflowInstanceID)
 	return requireUpdated(res, err)
 }
 
-func (s *Store) SetNodeStatus(ctx context.Context, runID, nodeID, status, output, message string) error {
+func (s *Store) SetNodeInstanceStatus(ctx context.Context, workflowInstanceID, nodeID, status, output, message string) error {
 	now := time.Now().UTC()
 	var startedAt any = nil
 	var finishedAt any = nil
-	if status == NodeStatusRunning || status == NodeStatusWaiting {
+	if status == NodeInstanceStatusRunning || status == NodeInstanceStatusWaiting {
 		startedAt = formatTime(now)
 	}
-	if isTerminalNode(status) {
+	if isTerminalNodeInstance(status) {
 		finishedAt = formatTime(now)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE workflow_nodes
+	res, err := s.db.ExecContext(ctx, `UPDATE node_instances
 		SET status = ?,
 			output = CASE WHEN ? != '' THEN ? ELSE output END,
 			error = CASE WHEN ? != '' THEN ? ELSE error END,
 			updated_at = ?,
 			started_at = COALESCE(started_at, ?),
 			finished_at = COALESCE(finished_at, ?)
-		WHERE run_id = ? AND node_id = ?`, status, output, output, message, message, formatTime(now), startedAt, finishedAt, runID, nodeID)
+		WHERE workflow_instance_id = ? AND node_id = ?`, status, output, output, message, message, formatTime(now), startedAt, finishedAt, workflowInstanceID, nodeID)
 	return requireUpdated(res, err)
 }
 
-func (s *Store) AddEvent(ctx context.Context, runID, nodeID, body string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO workflow_events(run_id, node_id, body, created_at, consumed)
-		VALUES (?, ?, ?, ?, 0)`, runID, nodeID, body, formatTime(time.Now().UTC()))
+func (s *Store) AddEventInstance(ctx context.Context, workflowInstanceID, nodeID, body string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO event_instances(workflow_instance_id, node_id, body, created_at, consumed)
+		VALUES (?, ?, ?, ?, 0)`, workflowInstanceID, nodeID, body, formatTime(time.Now().UTC()))
 	return err
 }
 
-func (s *Store) ConsumeEvent(ctx context.Context, runID, nodeID string) (WorkflowEvent, bool, error) {
+func (s *Store) ConsumeEventInstance(ctx context.Context, workflowInstanceID, nodeID string) (EventInstance, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return WorkflowEvent{}, false, err
+		return EventInstance{}, false, err
 	}
 	defer tx.Rollback()
-	row := tx.QueryRowContext(ctx, `SELECT id, run_id, node_id, body, created_at, consumed
-		FROM workflow_events WHERE run_id = ? AND node_id = ? AND consumed = 0 ORDER BY id LIMIT 1`, runID, nodeID)
-	var event WorkflowEvent
+	row := tx.QueryRowContext(ctx, `SELECT id, workflow_instance_id, node_id, body, created_at, consumed
+		FROM event_instances WHERE workflow_instance_id = ? AND node_id = ? AND consumed = 0 ORDER BY id LIMIT 1`, workflowInstanceID, nodeID)
+	var event EventInstance
 	var createdAt string
 	var consumed int
-	err = row.Scan(&event.ID, &event.RunID, &event.NodeID, &event.Body, &createdAt, &consumed)
+	err = row.Scan(&event.ID, &event.WorkflowInstanceID, &event.NodeID, &event.Body, &createdAt, &consumed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return WorkflowEvent{}, false, nil
+		return EventInstance{}, false, nil
 	}
 	if err != nil {
-		return WorkflowEvent{}, false, err
+		return EventInstance{}, false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_events SET consumed = 1 WHERE id = ?`, event.ID); err != nil {
-		return WorkflowEvent{}, false, err
+	if _, err := tx.ExecContext(ctx, `UPDATE event_instances SET consumed = 1 WHERE id = ?`, event.ID); err != nil {
+		return EventInstance{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return WorkflowEvent{}, false, err
+		return EventInstance{}, false, err
 	}
 	event.CreatedAt = parseTime(createdAt)
 	event.Consumed = consumed != 0
 	return event, true, nil
 }
 
-func (s *Store) AddLog(ctx context.Context, runID, nodeID, level, message string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO workflow_logs(run_id, node_id, level, message, created_at)
-		VALUES (?, ?, ?, ?, ?)`, runID, nodeID, level, message, formatTime(time.Now().UTC()))
+func (s *Store) AddLog(ctx context.Context, workflowInstanceID, nodeID, level, message string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO workflow_logs(workflow_instance_id, node_id, level, message, created_at)
+		VALUES (?, ?, ?, ?, ?)`, workflowInstanceID, nodeID, level, message, formatTime(time.Now().UTC()))
 	return err
 }
 
-func (s *Store) ListLogs(ctx context.Context, runID string) ([]WorkflowLog, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, run_id, node_id, level, message, created_at
-		FROM workflow_logs WHERE run_id = ? ORDER BY id`, runID)
+func (s *Store) ListLogs(ctx context.Context, workflowInstanceID string) ([]WorkflowLog, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, workflow_instance_id, node_id, level, message, created_at
+		FROM workflow_logs WHERE workflow_instance_id = ? ORDER BY id`, workflowInstanceID)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +347,7 @@ func (s *Store) ListLogs(ctx context.Context, runID string) ([]WorkflowLog, erro
 	for rows.Next() {
 		var log WorkflowLog
 		var createdAt string
-		if err := rows.Scan(&log.ID, &log.RunID, &log.NodeID, &log.Level, &log.Message, &createdAt); err != nil {
+		if err := rows.Scan(&log.ID, &log.WorkflowInstanceID, &log.NodeID, &log.Level, &log.Message, &createdAt); err != nil {
 			return nil, err
 		}
 		log.CreatedAt = parseTime(createdAt)
@@ -358,30 +363,30 @@ func (s *Store) RecoverInProgress(ctx context.Context) error {
 	}
 	defer tx.Rollback()
 	// A restarted daemon cannot reattach to a previous process, so running work is made runnable again.
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_nodes SET status = ?, updated_at = ?
-		WHERE status = ?`, NodeStatusPending, formatTime(time.Now().UTC()), NodeStatusRunning); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE node_instances SET status = ?, updated_at = ?
+		WHERE status = ?`, NodeInstanceStatusPending, formatTime(time.Now().UTC()), NodeInstanceStatusRunning); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET status = ?, updated_at = ?
-		WHERE status = ?`, RunStatusPending, formatTime(time.Now().UTC()), RunStatusRunning); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE workflow_instances SET status = ?, updated_at = ?
+		WHERE status = ?`, WorkflowInstanceStatusPending, formatTime(time.Now().UTC()), WorkflowInstanceStatusRunning); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func scanRun(rows *sql.Rows) (WorkflowRun, error) {
-	var run WorkflowRun
+func scanWorkflowInstance(rows *sql.Rows) (WorkflowInstance, error) {
+	var instance WorkflowInstance
 	var createdAt, updatedAt string
 	var startedAt, finishedAt sql.NullString
-	err := rows.Scan(&run.ID, &run.WorkflowID, &run.Status, &run.Context, &run.Error, &createdAt, &updatedAt, &startedAt, &finishedAt)
+	err := rows.Scan(&instance.ID, &instance.WorkflowID, &instance.Status, &instance.Context, &instance.Error, &createdAt, &updatedAt, &startedAt, &finishedAt)
 	if err != nil {
-		return run, err
+		return instance, err
 	}
-	run.CreatedAt = parseTime(createdAt)
-	run.UpdatedAt = parseTime(updatedAt)
-	run.StartedAt = parseNullTime(startedAt)
-	run.FinishedAt = parseNullTime(finishedAt)
-	return run, nil
+	instance.CreatedAt = parseTime(createdAt)
+	instance.UpdatedAt = parseTime(updatedAt)
+	instance.StartedAt = parseNullTime(startedAt)
+	instance.FinishedAt = parseNullTime(finishedAt)
+	return instance, nil
 }
 
 func formatTime(t time.Time) string {
@@ -418,14 +423,14 @@ func requireUpdated(res sql.Result, err error) error {
 	return nil
 }
 
-func isTerminalRun(status string) bool {
-	return status == RunStatusSucceeded || status == RunStatusFailed || status == RunStatusCanceled
+func isTerminalWorkflowInstance(status string) bool {
+	return status == WorkflowInstanceStatusSucceeded || status == WorkflowInstanceStatusFailed || status == WorkflowInstanceStatusCanceled
 }
 
-func isTerminalNode(status string) bool {
-	return status == NodeStatusSucceeded || status == NodeStatusFailed || status == NodeStatusCanceled
+func isTerminalNodeInstance(status string) bool {
+	return status == NodeInstanceStatusSucceeded || status == NodeInstanceStatusFailed || status == NodeInstanceStatusCanceled || status == NodeInstanceStatusSkipped || status == NodeInstanceStatusBlocked
 }
 
-func NewRunID() string {
-	return fmt.Sprintf("run_%d", time.Now().UTC().UnixNano())
+func NewWorkflowInstanceID() string {
+	return fmt.Sprintf("instance_%d", time.Now().UTC().UnixNano())
 }

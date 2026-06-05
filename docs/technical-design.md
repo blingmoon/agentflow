@@ -10,7 +10,7 @@ The first version supports:
 
 - A local daemon with SQLite persistence.
 - A CLI that talks to the daemon API.
-- A single-process goroutine scheduler.
+- A single-process goroutine scheduler with an in-daemon worker queue.
 - YAML/JSON workflow definitions.
 - Command nodes and external-event wait nodes.
 - An MCP stdio server that exposes workflow tools through the daemon API.
@@ -38,11 +38,11 @@ The default daemon API is local HTTP on `127.0.0.1:8947`. A Unix socket listener
 The MVP HTTP API includes:
 
 - `POST /v1/workflows/load`
-- `POST /v1/runs`
-- `GET /v1/runs/{id}`
-- `POST /v1/runs/{id}/events`
-- `GET /v1/runs/{id}/logs`
-- `POST /v1/runs/{id}/cancel`
+- `POST /v1/workflow-instances`
+- `GET /v1/workflow-instances/{id}`
+- `POST /v1/workflow-instances/{id}/events`
+- `GET /v1/workflow-instances/{id}/logs`
+- `POST /v1/workflow-instances/{id}/cancel`
 - `GET /healthz`
 
 ## SQLite Schema
@@ -51,10 +51,10 @@ SQLite stores durable workflow state:
 
 - `schema_version`: current schema version.
 - `workflow_definitions`: workflow ID, name, source path, default cwd, and definition body.
-- `workflow_runs`: run ID, workflow ID, status, context, timestamps, and error.
-- `workflow_nodes`: per-run node state, timestamps, error, and output.
-- `workflow_events`: external events sent to a run/node.
-- `workflow_logs`: run/node logs emitted by scheduler and command execution.
+- `workflow_instances`: workflow instance ID, workflow ID, status, context, timestamps, and error.
+- `node_instances`: per-workflow-instance node state, timestamps, error, and output.
+- `event_instances`: external events sent to a workflow instance and node instance.
+- `workflow_logs`: workflow-instance and node-instance logs emitted by scheduler and command execution.
 
 The daemon creates or upgrades the schema at startup. Pending and running work is recoverable because state changes are committed before scheduling continues.
 
@@ -84,15 +84,64 @@ nodes:
     wait_event: true
 ```
 
-Nodes run in declaration order for the MVP. `run.command` executes a local command. `wait_event: true` pauses until `run event` or the MCP event tool sends an event for that node.
+Workflow dependencies are explicit. `needs` defines incoming edges. A node without `needs` is a root node, even if it appears after other nodes in the file. Declaration order is only a deterministic tie-breaker for choosing among currently ready nodes; it is not an implicit dependency. Validation rejects unknown dependencies, self-dependencies, and cycles.
+
+The current scheduler holds a workflow-instance-level lock and continuously advances ready node instances until the workflow instance reaches a waiting point, a terminal status, a noop decision, an error, or the per-instance step safety limit. Nodes without `needs` are semantically independent, but node-level parallel execution requires a later node-instance scheduler.
+
+`run.command` executes a local command. `wait_event: true` pauses until `instance event` or the MCP event tool sends an event for that node.
+
+Conditional branches use node-level `if` expressions:
+
+```yaml
+id: review_branch_flow
+nodes:
+  - id: draft
+    run:
+      command: sh
+      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+
+  - id: review
+    needs: [draft]
+    wait_event: true
+
+  - id: publish
+    needs: [review]
+    if: events.review.approved == true
+    run:
+      command: sh
+      args: ["-c", "echo publish"]
+
+  - id: revise
+    needs: [review]
+    if: events.review.approved != true
+    run:
+      command: sh
+      args: ["-c", "echo revise"]
+```
+
+The first condition evaluator is intentionally small. It supports `==` and `!=` against workflow context paths, booleans, quoted strings, and numbers. `workflow.` is optional for context paths, so `workflow.events.review.approved == true` and `events.review.approved == true` are equivalent.
+
+Condition false marks the node `skipped`. If a dependency is `failed`, `canceled`, or `blocked`, downstream nodes become `blocked`.
 
 Template expressions currently support simple context lookups in the form `{{ workflow.key }}`.
 
 ## Scheduler Semantics
 
-The scheduler runs as a goroutine inside the daemon. It periodically claims runnable workflow runs, advances one node at a time, and persists every state transition.
+The scheduler runs inside the daemon as a set of goroutines. A tick loop scans all runnable workflow instances, tries to acquire an in-memory lock for each workflow instance ID, and enqueues only locked instances onto a bounded worker queue. Worker goroutines consume that queue and keep asking the workflow graph runtime for the next decision until the workflow instance reaches a waiting point, a terminal status, a noop decision, an error, or the per-instance step safety limit. Each state transition is persisted before the next decision is evaluated.
 
-On daemon startup, `running` nodes and runs are moved back to runnable state before scheduling resumes. This is intentionally conservative: the MVP does not try to reconnect to a command that was running in a previous daemon process.
+The workflow instance lock is daemon-local memory, not a SQLite lease. It prevents duplicate processing inside one daemon process, including when a command node runs for a long time. It does not protect against two daemon processes pointing at the same SQLite database. Multi-daemon safety requires a future persistent claim/lease mechanism in SQLite.
+
+Scheduler decisions are:
+
+- `run`: execute a command node instance.
+- `wait`: put a wait_event node into durable waiting state until an event is received.
+- `skip`: mark a conditional node skipped when its `if` expression is false.
+- `block`: mark a node blocked when one of its dependencies cannot produce usable output.
+- `complete`: finish the workflow instance once every node instance is terminal.
+
+Workflow instance status becomes `succeeded` when all node instances finish as `succeeded` or `skipped`. It becomes `failed` if the terminal graph contains any `failed`, `canceled`, or `blocked` node instance.
+
+On daemon startup, `running` node instances and workflow instances are moved back to runnable state before scheduling resumes. If daemon shutdown interrupts a running command, the scheduler marks that node instance and workflow instance back to `pending` so the next daemon can retry it. This is intentionally conservative: the MVP does not try to reconnect to a command that was running in a previous daemon process.
 
 ## Command Execution
 
@@ -103,6 +152,8 @@ Command nodes execute with `os/exec`. The working directory is resolved in this 
 3. The directory containing the loaded workflow file.
 
 The MVP does not enforce a command allowlist. Future versions should add local token support, command allowlists, and cwd restrictions.
+
+Command execution is at-least-once across daemon shutdown. A command interrupted by shutdown may be retried after restart, so workflow authors should avoid non-idempotent command nodes or make their commands safe to re-run.
 
 ## MCP Tools
 

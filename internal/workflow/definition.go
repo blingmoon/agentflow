@@ -22,6 +22,8 @@ type Node struct {
 	ID        string     `json:"id" yaml:"id"`
 	Name      string     `json:"name,omitempty" yaml:"name,omitempty"`
 	CWD       string     `json:"cwd,omitempty" yaml:"cwd,omitempty"`
+	Needs     []string   `json:"needs,omitempty" yaml:"needs,omitempty"`
+	If        string     `json:"if,omitempty" yaml:"if,omitempty"`
 	Run       *RunAction `json:"run,omitempty" yaml:"run,omitempty"`
 	WaitEvent bool       `json:"wait_event,omitempty" yaml:"wait_event,omitempty"`
 }
@@ -109,6 +111,19 @@ func (d Definition) Validate() error {
 		if node.Run != nil && strings.TrimSpace(node.Run.Command) == "" {
 			return fmt.Errorf("node %q run.command is required", node.ID)
 		}
+	}
+	for _, node := range d.Nodes {
+		for _, dep := range node.Needs {
+			if _, ok := seen[dep]; !ok {
+				return fmt.Errorf("node %q needs unknown node %q", node.ID, dep)
+			}
+			if dep == node.ID {
+				return fmt.Errorf("node %q cannot depend on itself", node.ID)
+			}
+		}
+	}
+	if err := ValidateAcyclic(d); err != nil {
+		return err
 	}
 	return nil
 }

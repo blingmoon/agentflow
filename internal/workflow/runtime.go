@@ -11,37 +11,16 @@ func DecodeStoredDefinition(rec store.WorkflowDefinitionRecord) (*Definition, er
 	return ParseDefinition([]byte(rec.Body), rec.Source)
 }
 
-func InitialNodes(runID string, def Definition) []store.WorkflowNode {
-	nodes := make([]store.WorkflowNode, len(def.Nodes))
+func InitialNodeInstances(workflowInstanceID string, def Definition) []store.NodeInstance {
+	nodes := make([]store.NodeInstance, len(def.Nodes))
 	for i, node := range def.Nodes {
-		nodes[i] = store.WorkflowNode{
-			RunID:  runID,
-			NodeID: node.ID,
-			Status: store.NodeStatusPending,
+		nodes[i] = store.NodeInstance{
+			WorkflowInstanceID: workflowInstanceID,
+			NodeID:             node.ID,
+			Status:             store.NodeInstanceStatusPending,
 		}
 	}
 	return nodes
-}
-
-func NextPendingNode(def Definition, states []store.WorkflowNode) (*Node, *store.WorkflowNode, bool) {
-	byID := map[string]store.WorkflowNode{}
-	for _, state := range states {
-		byID[state.NodeID] = state
-	}
-	for i := range def.Nodes {
-		node := &def.Nodes[i]
-		state, ok := byID[node.ID]
-		if !ok {
-			continue
-		}
-		if state.Status == store.NodeStatusPending || state.Status == store.NodeStatusWaiting {
-			return node, &state, true
-		}
-		if state.Status == store.NodeStatusFailed || state.Status == store.NodeStatusCanceled {
-			return nil, nil, false
-		}
-	}
-	return nil, nil, false
 }
 
 func ContextWithEvent(contextJSON string, nodeID string, eventBody string) (string, error) {

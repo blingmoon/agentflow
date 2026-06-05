@@ -99,11 +99,11 @@ func handle(req request, call APICall) response {
 func tools() []map[string]any {
 	return []map[string]any{
 		tool("workflow_load", "Load a YAML or JSON workflow definition", map[string]any{"path": schemaString("Workflow file path")}),
-		tool("workflow_create", "Create a workflow run", map[string]any{"workflow_id": schemaString("Workflow ID"), "context": map[string]any{"type": "object"}}),
-		tool("workflow_status", "Get workflow run status", map[string]any{"id": schemaString("Run ID")}),
-		tool("workflow_send_event", "Send an external event to a waiting node", map[string]any{"id": schemaString("Run ID"), "node_id": schemaString("Node ID"), "event": map[string]any{"type": "object"}}),
-		tool("workflow_logs", "Get workflow run logs", map[string]any{"id": schemaString("Run ID")}),
-		tool("workflow_cancel", "Cancel a workflow run", map[string]any{"id": schemaString("Run ID")}),
+		tool("workflow_create", "Create a workflow instance", map[string]any{"workflow_id": schemaString("Workflow ID"), "context": map[string]any{"type": "object"}}),
+		tool("workflow_status", "Get workflow instance status", map[string]any{"id": schemaString("Workflow instance ID")}),
+		tool("workflow_send_event", "Send an external event to a waiting node instance", map[string]any{"id": schemaString("Workflow instance ID"), "node_id": schemaString("Node ID"), "event": map[string]any{"type": "object"}}),
+		tool("workflow_logs", "Get workflow instance logs", map[string]any{"id": schemaString("Workflow instance ID")}),
+		tool("workflow_cancel", "Cancel a workflow instance", map[string]any{"id": schemaString("Workflow instance ID")}),
 	}
 }
 
@@ -155,8 +155,8 @@ func callTool(params json.RawMessage, call APICall) (toolResult, error) {
 		if err := json.Unmarshal(p.Arguments, &args); err != nil {
 			return toolResult{}, err
 		}
-		var out api.CreateRunResponse
-		err := call(http.MethodPost, "/v1/runs", api.CreateRunRequest{WorkflowID: args.WorkflowID, Context: args.Context}, &out)
+		var out api.CreateWorkflowInstanceResponse
+		err := call(http.MethodPost, "/v1/workflow-instances", api.CreateWorkflowInstanceRequest{WorkflowID: args.WorkflowID, Context: args.Context}, &out)
 		data = out
 		return textResult(data), err
 	case "workflow_status":
@@ -167,7 +167,7 @@ func callTool(params json.RawMessage, call APICall) (toolResult, error) {
 			return toolResult{}, err
 		}
 		var out any
-		err := call(http.MethodGet, "/v1/runs/"+args.ID, nil, &out)
+		err := call(http.MethodGet, "/v1/workflow-instances/"+args.ID, nil, &out)
 		data = out
 		return textResult(data), err
 	case "workflow_send_event":
@@ -180,7 +180,7 @@ func callTool(params json.RawMessage, call APICall) (toolResult, error) {
 			return toolResult{}, err
 		}
 		var out any
-		err := call(http.MethodPost, "/v1/runs/"+args.ID+"/events", api.SendEventRequest{NodeID: args.NodeID, Event: args.Event}, &out)
+		err := call(http.MethodPost, "/v1/workflow-instances/"+args.ID+"/events", api.SendEventRequest{NodeID: args.NodeID, Event: args.Event}, &out)
 		data = out
 		return textResult(data), err
 	case "workflow_logs":
@@ -191,7 +191,7 @@ func callTool(params json.RawMessage, call APICall) (toolResult, error) {
 			return toolResult{}, err
 		}
 		var out any
-		err := call(http.MethodGet, "/v1/runs/"+args.ID+"/logs", nil, &out)
+		err := call(http.MethodGet, "/v1/workflow-instances/"+args.ID+"/logs", nil, &out)
 		data = out
 		return textResult(data), err
 	case "workflow_cancel":
@@ -201,8 +201,8 @@ func callTool(params json.RawMessage, call APICall) (toolResult, error) {
 		if err := json.Unmarshal(p.Arguments, &args); err != nil {
 			return toolResult{}, err
 		}
-		var out api.CancelRunResponse
-		err := call(http.MethodPost, "/v1/runs/"+args.ID+"/cancel", nil, &out)
+		var out api.CancelWorkflowInstanceResponse
+		err := call(http.MethodPost, "/v1/workflow-instances/"+args.ID+"/cancel", nil, &out)
 		data = out
 		return textResult(data), err
 	default:

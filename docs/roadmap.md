@@ -21,8 +21,9 @@ These are the next capabilities that make the current MVP more useful without ch
   - Add `agentflow daemon stop` for supported local service managers.
   - Improve health output with DB path, scheduler state, and version.
 - Workflow usability:
-  - Add `workflow list`, `workflow show`, and `run list`.
+  - Add `workflow list`, `workflow show`, and `instance list`.
   - Add better validation errors for unknown template keys, duplicate IDs, and invalid node shapes.
+  - Expand examples and docs for DAG `needs` and conditional `if` branches.
   - Add examples for research, code review, and human approval flows.
 - MCP quality:
   - Add MCP server instructions so agents know the intended workflow loop.
@@ -31,15 +32,15 @@ These are the next capabilities that make the current MVP more useful without ch
 - Runtime safety:
   - Add command timeout per node.
   - Add max output size and log truncation policy.
-  - Add clearer error states for command not found, non-zero exit, invalid cwd, and canceled runs.
+  - Add clearer error states for command not found, non-zero exit, invalid cwd, and canceled workflow instances.
 
 ## Agent-Native Workflow Features
 
 These features define the product value beyond wrapping shell commands.
 
 - Cross-agent continuity:
-  - One agent can create a run, another can inspect it, send events, or continue it.
-  - Runs should be identifiable by stable IDs and human-readable names.
+  - One agent can create a workflow instance, another can inspect it, send events, or continue it.
+  - Workflow instances should be identifiable by stable IDs and human-readable names.
 - Event-driven continuation:
   - `wait_event` should support typed event schemas.
   - Waiting nodes should expose expected input hints to agents.
@@ -49,7 +50,7 @@ These features define the product value beyond wrapping shell commands.
   - Allow agents to instantiate templates with context rather than generate YAML from scratch every time.
 - Context evolution:
   - Support explicit context updates between nodes.
-  - Preserve event payloads, command outputs, and selected artifacts in run context.
+  - Preserve event payloads, command outputs, and selected artifacts in workflow instance context.
   - Keep context inspectable without requiring agents to parse raw logs.
 
 ## Mid-Term Goals
@@ -57,10 +58,11 @@ These features define the product value beyond wrapping shell commands.
 These require more design work but still fit the local-first positioning.
 
 - Workflow graph:
-  - Add dependencies between nodes instead of declaration-order-only execution.
-  - Support simple branching based on node result or context values.
+  - Add richer branch expressions beyond the current `==` / `!=` context checks.
+  - Add graph diagnostics for why a node is waiting, skipped, or blocked.
   - Support retry policy per node.
 - Execution model:
+  - Add persistent SQLite claim/lease fields so scheduling remains safe if two daemons point at the same DB.
   - Add a child-process worker pool while keeping single-node local deployment.
   - Add cancellation that terminates running commands.
   - Add concurrency limits per workflow and globally.
@@ -75,7 +77,7 @@ These require more design work but still fit the local-first positioning.
   - Add redaction for secrets in logs.
 - Observability:
   - Add structured logs.
-  - Add run timeline output.
+  - Add workflow instance timeline output.
   - Add exportable JSON diagnostics for bug reports.
 
 ## Longer-Term Goals
@@ -83,10 +85,10 @@ These require more design work but still fit the local-first positioning.
 These are useful but should not distract from proving the core agent workflow value.
 
 - Web UI:
-  - Local dashboard for runs, nodes, logs, events, and context.
+  - Local dashboard for workflow instances, node instances, logs, events, and context.
   - Workflow graph visualization.
 - Scheduling:
-  - Cron-like scheduled runs.
+  - Cron-like scheduled workflow instances.
   - Delayed event or delayed node execution.
 - Rich node actions:
   - Built-in HTTP request action.
@@ -125,10 +127,9 @@ The roadmap should be validated through real workflows before adding broad platf
    - Wait for agent or human decision.
    - Continue after event input.
 3. Multi-agent workflow:
-   - Codex creates a run.
+   - Codex creates a workflow instance.
    - Claude Code inspects it.
    - Another client sends the event.
    - Original agent reads final logs.
 
 If these workflows do not feel materially better than restarting a conversation or running a shell script manually, the product direction should be reconsidered.
-

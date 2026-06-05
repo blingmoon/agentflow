@@ -25,8 +25,8 @@ func Run(args []string) error {
 		return runDaemon(args[1:])
 	case "workflow":
 		return runWorkflow(args[1:])
-	case "run":
-		return runRun(args[1:])
+	case "instance":
+		return runInstance(args[1:])
 	case "mcp":
 		return runMCP(args[1:])
 	case "help", "-h", "--help":
@@ -45,10 +45,10 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, `agentflow commands:
   agentflow daemon run --db ~/.agentflow/agentflow.db [--addr 127.0.0.1:8947] [--unix-socket path]
   agentflow workflow load flow.yaml [--addr 127.0.0.1:8947]
-  agentflow run create --workflow research_flow --context context.json [--addr 127.0.0.1:8947]
-  agentflow run status <id> [--addr 127.0.0.1:8947]
-  agentflow run event <id> --node review --event event.json [--addr 127.0.0.1:8947]
-  agentflow run logs <id> [--addr 127.0.0.1:8947]
+  agentflow instance create --workflow research_flow --context context.json [--addr 127.0.0.1:8947]
+  agentflow instance status <id> [--addr 127.0.0.1:8947]
+  agentflow instance event <id> --node review --event event.json [--addr 127.0.0.1:8947]
+  agentflow instance logs <id> [--addr 127.0.0.1:8947]
   agentflow mcp serve [--addr 127.0.0.1:8947]`)
 }
 
@@ -97,9 +97,9 @@ func runWorkflow(args []string) error {
 	return printJSON(out)
 }
 
-func runRun(args []string) error {
+func runInstance(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected run subcommand")
+		return errors.New("expected instance subcommand")
 	}
 	switch args[0] {
 	case "create":
@@ -111,13 +111,13 @@ func runRun(args []string) error {
 	case "logs":
 		return runLogs(args[1:])
 	default:
-		return fmt.Errorf("unknown run subcommand %q", args[0])
+		return fmt.Errorf("unknown instance subcommand %q", args[0])
 	}
 }
 
 func runCreate(args []string) error {
 	rest, addrValue := extractStringFlag(args, "addr", defaultAddr)
-	fs := flag.NewFlagSet("run create", flag.ContinueOnError)
+	fs := flag.NewFlagSet("instance create", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	workflowID := fs.String("workflow", "", "workflow id")
 	contextPath := fs.String("context", "", "context JSON file")
@@ -136,8 +136,8 @@ func runCreate(args []string) error {
 		}
 		contextBody = body
 	}
-	var out api.CreateRunResponse
-	err := NewClient(*addr).Do("POST", "/v1/runs", api.CreateRunRequest{WorkflowID: *workflowID, Context: contextBody}, &out)
+	var out api.CreateWorkflowInstanceResponse
+	err := NewClient(*addr).Do("POST", "/v1/workflow-instances", api.CreateWorkflowInstanceRequest{WorkflowID: *workflowID, Context: contextBody}, &out)
 	if err != nil {
 		return err
 	}
@@ -146,17 +146,17 @@ func runCreate(args []string) error {
 
 func runStatus(args []string) error {
 	rest, addrValue := extractStringFlag(args, "addr", defaultAddr)
-	fs := flag.NewFlagSet("run status", flag.ContinueOnError)
+	fs := flag.NewFlagSet("instance status", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	addr := fs.String("addr", addrValue, "daemon address")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("run id is required")
+		return errors.New("workflow instance id is required")
 	}
 	var out any
-	if err := NewClient(*addr).Do("GET", "/v1/runs/"+fs.Arg(0), nil, &out); err != nil {
+	if err := NewClient(*addr).Do("GET", "/v1/workflow-instances/"+fs.Arg(0), nil, &out); err != nil {
 		return err
 	}
 	return printJSON(out)
@@ -166,7 +166,7 @@ func runEvent(args []string) error {
 	rest, addrValue := extractStringFlag(args, "addr", defaultAddr)
 	rest, nodeValue := extractStringFlag(rest, "node", "")
 	rest, eventValue := extractStringFlag(rest, "event", "")
-	fs := flag.NewFlagSet("run event", flag.ContinueOnError)
+	fs := flag.NewFlagSet("instance event", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	nodeID := fs.String("node", nodeValue, "node id")
 	eventPath := fs.String("event", eventValue, "event JSON file")
@@ -175,7 +175,7 @@ func runEvent(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("run id is required")
+		return errors.New("workflow instance id is required")
 	}
 	if *nodeID == "" {
 		return errors.New("--node is required")
@@ -189,7 +189,7 @@ func runEvent(args []string) error {
 		eventBody = body
 	}
 	var out any
-	err := NewClient(*addr).Do("POST", "/v1/runs/"+fs.Arg(0)+"/events", api.SendEventRequest{NodeID: *nodeID, Event: eventBody}, &out)
+	err := NewClient(*addr).Do("POST", "/v1/workflow-instances/"+fs.Arg(0)+"/events", api.SendEventRequest{NodeID: *nodeID, Event: eventBody}, &out)
 	if err != nil {
 		return err
 	}
@@ -198,17 +198,17 @@ func runEvent(args []string) error {
 
 func runLogs(args []string) error {
 	rest, addrValue := extractStringFlag(args, "addr", defaultAddr)
-	fs := flag.NewFlagSet("run logs", flag.ContinueOnError)
+	fs := flag.NewFlagSet("instance logs", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	addr := fs.String("addr", addrValue, "daemon address")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("run id is required")
+		return errors.New("workflow instance id is required")
 	}
 	var out any
-	if err := NewClient(*addr).Do("GET", "/v1/runs/"+fs.Arg(0)+"/logs", nil, &out); err != nil {
+	if err := NewClient(*addr).Do("GET", "/v1/workflow-instances/"+fs.Arg(0)+"/logs", nil, &out); err != nil {
 		return err
 	}
 	return printJSON(out)
