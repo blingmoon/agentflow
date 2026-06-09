@@ -17,11 +17,12 @@ These are the next capabilities that make the current MVP more useful without ch
   - Verify `install.sh` and `install-all.sh` against real release assets.
   - Add uninstall scripts for daemon service, MCP config, and Codex skill.
 - Daemon operations:
-  - Add `agentflow daemon status`.
-  - Add `agentflow daemon stop` for supported local service managers.
+  - Improve `agentflow status`.
+  - Improve `agentflow stop` for supported local service managers.
   - Improve health output with DB path, scheduler state, and version.
 - Workflow usability:
-  - Add `workflow list`, `workflow show`, and `instance list`.
+  - Improve `workflow list`, `workflow show`, and `instance list` with compact table output.
+  - Add workflow version diff and rollback-friendly inspection.
   - Add better validation errors for unknown template keys, duplicate IDs, and invalid node shapes.
   - Expand examples and docs for DAG `needs` and conditional `if` branches.
   - Add examples for research, code review, and human approval flows.

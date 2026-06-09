@@ -9,7 +9,7 @@ agentflow mcp serve --addr 127.0.0.1:8947
 The MCP server expects the local daemon to be running:
 
 ```sh
-agentflow daemon run --db ~/.agentflow/agentflow.db
+agentflow start
 ```
 
 ## Full Install

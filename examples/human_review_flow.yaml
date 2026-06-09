@@ -1,0 +1,20 @@
+id: human_review_flow
+name: Human Review Flow
+nodes:
+  - id: draft
+    name: Draft
+    run:
+      command: sh
+      args: ["-c", "echo draft change: {{ workflow.change }}"]
+
+  - id: review
+    name: Review
+    needs: [draft]
+    wait_event: true
+
+  - id: apply_feedback
+    name: Apply Feedback
+    needs: [review]
+    run:
+      command: sh
+      args: ["-c", "echo review event received; continue with approved change"]

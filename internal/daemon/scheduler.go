@@ -155,7 +155,7 @@ func (s *Scheduler) advanceWorkflowInstance(ctx context.Context, instance store.
 	if isTerminalWorkflowInstance(instance.Status) {
 		return advanceStop, nil
 	}
-	rec, err := s.store.GetWorkflowDefinition(ctx, instance.WorkflowID)
+	rec, err := s.store.GetWorkflowDefinitionVersion(ctx, instance.WorkflowID, instance.WorkflowVersion)
 	if err != nil {
 		return advanceStop, err
 	}

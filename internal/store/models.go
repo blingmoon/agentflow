@@ -24,25 +24,47 @@ const (
 )
 
 type WorkflowDefinitionRecord struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Source    string    `json:"source"`
-	CWD       string    `json:"cwd"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          string    `json:"id"`
+	Version     int       `json:"version"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Source      string    `json:"source"`
+	CWD         string    `json:"cwd"`
+	Body        string    `json:"body"`
+	BodyHash    string    `json:"body_hash,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type SaveWorkflowDefinitionResult struct {
+	Record    WorkflowDefinitionRecord `json:"record"`
+	Latest    bool                     `json:"latest"`
+	Unchanged bool                     `json:"unchanged"`
+}
+
+type WorkflowType struct {
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description,omitempty"`
+	LatestVersion int       `json:"latest_version"`
+	Source        string    `json:"source"`
+	CWD           string    `json:"cwd"`
+	BodyHash      string    `json:"body_hash"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type WorkflowInstance struct {
-	ID         string     `json:"id"`
-	WorkflowID string     `json:"workflow_id"`
-	Status     string     `json:"status"`
-	Context    string     `json:"context"`
-	Error      string     `json:"error,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
-	StartedAt  *time.Time `json:"started_at,omitempty"`
-	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	ID              string     `json:"id"`
+	WorkflowID      string     `json:"workflow_id"`
+	WorkflowVersion int        `json:"workflow_version"`
+	Status          string     `json:"status"`
+	Context         string     `json:"context"`
+	Error           string     `json:"error,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
 }
 
 type NodeInstance struct {
@@ -72,6 +94,16 @@ type WorkflowLog struct {
 	Level              string    `json:"level"`
 	Message            string    `json:"message"`
 	CreatedAt          time.Time `json:"created_at"`
+}
+
+type SystemStatus struct {
+	SchemaVersion          int            `json:"schema_version"`
+	SupportedSchemaVersion int            `json:"supported_schema_version"`
+	WorkflowDefinitions    int            `json:"workflow_definitions"`
+	WorkflowInstances      int            `json:"workflow_instances"`
+	InstancesByStatus      map[string]int `json:"instances_by_status"`
+	RunnableInstances      int            `json:"runnable_instances"`
+	WaitingInstances       int            `json:"waiting_instances"`
 }
 
 type WorkflowInstanceSnapshot struct {

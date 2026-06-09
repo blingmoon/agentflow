@@ -26,12 +26,24 @@ Make sure `agentflow` is on `PATH`:
 agentflow --help
 ```
 
-## Start The Daemon
+## Start agentflow
+
+Install or refresh the background service:
+
+```sh
+agentflow install
+```
+
+Start the background service:
+
+```sh
+agentflow start
+```
 
 For a foreground test:
 
 ```sh
-agentflow daemon run --db ~/.agentflow/agentflow.db
+agentflow run --db ~/.agentflow/agentflow.db
 ```
 
 The default API address is `127.0.0.1:8947`.
@@ -72,7 +84,7 @@ Restart Codex or start a new session after installing the skill.
 After the daemon, MCP server, and skill are installed, open a new Codex session and ask:
 
 ```text
-Use agentflow to load /absolute/path/to/agentflow/examples/review_flow.yaml,
-create review_flow with context {"topic":"Codex MCP test"},
+Use agentflow to load examples/human_review_flow.yaml,
+create human_review_flow with context {"change":"Codex MCP test"},
 wait for the review node, send {"approved":true}, then show status and logs.
 ```

@@ -25,6 +25,8 @@ type Server struct {
 	listener  net.Listener
 	socket    net.Listener
 	socketSrv *http.Server
+	shutdown  chan struct{}
+	cancel    context.CancelFunc
 }
 
 func New(ctx context.Context, cfg Config) (*Server, error) {
@@ -36,14 +38,21 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	scheduler := NewScheduler(st)
-	handler := api.NewHandler(st, scheduler.Wake)
+	shutdown := make(chan struct{})
+	handler := api.NewHandlerWithShutdown(st, scheduler.Wake, func() {
+		select {
+		case <-shutdown:
+		default:
+			close(shutdown)
+		}
+	})
 	httpSrv := &http.Server{Handler: handler}
 	listener, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		_ = st.Close()
 		return nil, err
 	}
-	server := &Server{store: st, scheduler: scheduler, http: httpSrv, listener: listener}
+	server := &Server{store: st, scheduler: scheduler, http: httpSrv, listener: listener, shutdown: shutdown}
 	if cfg.UnixSocket != "" {
 		_ = os.Remove(cfg.UnixSocket)
 		socket, err := net.Listen("unix", cfg.UnixSocket)
@@ -59,7 +68,10 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 }
 
 func (s *Server) Serve(ctx context.Context) error {
-	if err := s.scheduler.Start(ctx); err != nil {
+	runCtx, cancel := context.WithCancel(ctx)
+	s.cancel = cancel
+	if err := s.scheduler.Start(runCtx); err != nil {
+		cancel()
 		return err
 	}
 	errc := make(chan error, 2)
@@ -74,6 +86,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return s.Shutdown(context.Background())
+	case <-s.shutdown:
+		return s.Shutdown(context.Background())
 	case err := <-errc:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
@@ -84,6 +98,9 @@ func (s *Server) Serve(ctx context.Context) error {
 
 func (s *Server) Shutdown(ctx context.Context) error {
 	var err error
+	if s.cancel != nil {
+		s.cancel()
+	}
 	if s.http != nil {
 		err = errors.Join(err, s.http.Shutdown(ctx))
 	}

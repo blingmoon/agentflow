@@ -1,6 +1,27 @@
 # agentflow
 
-agentflow is a local workflow and async task manager for agent and MCP scenarios. It runs as a local daemon, stores durable workflow state in SQLite, and exposes both CLI and MCP entrypoints for resumable multi-step tasks.
+## When You Need agentflow
+
+Use agentflow when an agent task should survive beyond one chat turn or one process:
+
+- You need to pause a workflow until a human, CLI, webhook, or another agent sends an event.
+- You want a local durable DAG for multi-step agent work, backed by SQLite instead of chat history.
+- You need to inspect what is running, waiting, failed, or already completed.
+- You want the same workflow runtime available from CLI, a local dashboard, and MCP tools.
+
+agentflow is a local workflow and async task manager for agent and MCP scenarios. It runs as a local daemon, stores durable workflow state in SQLite, and exposes CLI, Web UI, HTTP, and MCP entrypoints for resumable multi-step tasks.
+
+Workflow definitions are versioned. Loading a changed definition creates a new immutable version, while existing workflow instances continue to use the version they were created with.
+
+## Non-Goals
+
+agentflow is intentionally small and local-first:
+
+- It is not a cloud platform or hosted control plane.
+- It is not a general Temporal replacement.
+- It is not a chat UI.
+- It is not trying to be a multi-tenant workflow service.
+- It is not optimized for massive distributed worker fleets.
 
 The MVP is intentionally local-first:
 
@@ -10,6 +31,16 @@ The MVP is intentionally local-first:
 - YAML/JSON workflow definitions.
 - Command nodes and external-event wait nodes.
 - CLI and MCP tools sharing the same daemon API.
+
+## Examples
+
+The repository includes three executable examples in [examples](examples):
+
+- Research brief flow: a durable collect -> summarize -> archive pipeline.
+- Human review flow: draft work, pause at `wait_event`, then continue after approval.
+- Release gate flow: run checks, wait for approval, then conditionally deploy or hold release.
+
+Each example has a Mermaid flowchart and CLI commands in [examples/README.md](examples/README.md).
 
 ## Install
 
@@ -31,6 +62,19 @@ The installer downloads from GitHub Releases and installs to `~/.local/bin` by d
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/blingmoon/agentflow/main/scripts/install.sh | INSTALL_DIR=/usr/local/bin sh
+```
+
+Update an existing install:
+
+```sh
+agentflow stop
+agentflow update
+```
+
+`agentflow update` installs the selected release into the directory containing the current `agentflow` executable. Use `--version` to pin a release:
+
+```sh
+agentflow update --version v0.1.0
 ```
 
 You can also download a prebuilt archive manually from the GitHub Releases page:
@@ -130,20 +174,58 @@ For local development inside this repository:
 go run ./cmd/agentflow --help
 ```
 
-## Start The Daemon
+## Start agentflow
+
+Install or refresh the background service:
 
 ```sh
-agentflow daemon run --db ~/.agentflow/agentflow.db
+agentflow install
 ```
 
-The daemon listens on `127.0.0.1:8947` by default.
+Start the installed macOS LaunchAgent or Linux systemd user service:
+
+```sh
+agentflow start
+```
+
+For a foreground development run:
+
+```sh
+agentflow run --db ~/.agentflow/agentflow.db
+```
+
+agentflow listens on `127.0.0.1:8947` by default.
+
+Check daemon status and basic runtime counts:
+
+```sh
+agentflow status
+```
+
+Open the local dashboard:
+
+```text
+http://127.0.0.1:8947/ui
+```
+
+Stop the daemon:
+
+```sh
+agentflow stop
+```
+
+When agentflow was installed as a macOS LaunchAgent or Linux systemd user service, `agentflow stop` stops that managed service. For a manually started daemon on another address, pass the address explicitly:
+
+```sh
+agentflow stop --addr 127.0.0.1:18952
+```
 
 The scheduler can advance different workflow instances concurrently inside one daemon process. It uses an in-memory workflow-instance lock before enqueueing work, so a long command in one instance does not block unrelated instances. This lock is not shared across daemon processes; running multiple daemons against the same SQLite database can still duplicate work.
 
 Optional flags:
 
 ```sh
-agentflow daemon run \
+agentflow run \
   --db ~/.agentflow/agentflow.db \
   --addr 127.0.0.1:8947 \
   --unix-socket ~/.agentflow/agentflow.sock
@@ -179,31 +261,31 @@ Template expressions currently support simple context lookups such as `{{ workfl
 DAG and conditional branches use `needs` and `if`:
 
 ```yaml
-id: review_branch_flow
-name: Review Branch Flow
+id: release_gate_flow
+name: Release Gate Flow
 nodes:
-  - id: draft
+  - id: smoke_tests
     run:
       command: sh
-      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+      args: ["-c", "echo run smoke tests for: {{ workflow.version }}"]
 
-  - id: review
-    needs: [draft]
+  - id: approval
+    needs: [smoke_tests]
     wait_event: true
 
-  - id: publish
-    needs: [review]
-    if: events.review.approved == true
+  - id: deploy
+    needs: [approval]
+    if: events.approval.approved == true
     run:
       command: sh
-      args: ["-c", "echo publish"]
+      args: ["-c", "echo deploy {{ workflow.version }}"]
 
-  - id: revise
-    needs: [review]
-    if: events.review.approved != true
+  - id: rollback_note
+    needs: [approval]
+    if: events.approval.approved != true
     run:
       command: sh
-      args: ["-c", "echo revise"]
+      args: ["-c", "echo keep {{ workflow.version }} unreleased"]
 ```
 
 Conditions currently support `==` and `!=` against context paths, including event payloads saved under `events.<node_id>`. A skipped conditional node has status `skipped`; a node whose dependency failed, was canceled, or was blocked has status `blocked`.
@@ -215,13 +297,37 @@ Within one workflow instance, the current scheduler holds the instance lock and 
 Load a workflow:
 
 ```sh
-agentflow workflow load flow.yaml
+agentflow workflow load flow.yaml --description "initial research workflow"
+agentflow workflow load --content 'id: quick_flow
+nodes:
+  - id: hello
+    run:
+      command: sh
+      args: ["-c", "echo hello"]' --description "quick inline test"
 ```
+
+List loaded workflows:
+
+```sh
+agentflow workflow list
+agentflow workflow versions research_brief_flow
+agentflow workflow show research_brief_flow --version 1
+```
+
+`workflow versions` includes each immutable version's description, source, body hash, and creation time.
 
 Create a workflow instance:
 
 ```sh
-agentflow instance create --workflow research_flow --context context.json
+agentflow instance create --workflow research_brief_flow --context '{"topic":"agent workflow visibility","audience":"maintainers"}'
+agentflow instance create --workflow research_brief_flow --version 1 --context '{"topic":"older version","audience":"maintainers"}'
+agentflow instance create --workflow research_brief_flow --context-file context.json
+```
+
+List workflow instances:
+
+```sh
+agentflow instance list
 ```
 
 Check instance status:
@@ -233,7 +339,8 @@ agentflow instance status <id>
 Send an external event to a waiting node:
 
 ```sh
-agentflow instance event <id> --node review --event event.json
+agentflow instance event <id> --node review --event '{"approved":true}'
+agentflow instance event <id> --node review --event-file event.json
 ```
 
 Read instance logs:
@@ -259,7 +366,7 @@ The MCP server exposes:
 - `workflow_logs`
 - `workflow_cancel`
 
-MCP tools call the local daemon API. Start `agentflow daemon run` before using them.
+MCP tools call the local daemon API. Start `agentflow start` before using them, or use `agentflow run` for a foreground development session.
 
 ## Development
 

@@ -38,6 +38,9 @@ The default daemon API is local HTTP on `127.0.0.1:8947`. A Unix socket listener
 The MVP HTTP API includes:
 
 - `POST /v1/workflows/load`
+- `GET /v1/workflows`
+- `GET /v1/workflows/{id}/versions`
+- `GET /v1/workflows/{id}/versions/{version}`
 - `POST /v1/workflow-instances`
 - `GET /v1/workflow-instances/{id}`
 - `POST /v1/workflow-instances/{id}/events`
@@ -49,14 +52,18 @@ The MVP HTTP API includes:
 
 SQLite stores durable workflow state:
 
-- `schema_version`: current schema version.
-- `workflow_definitions`: workflow ID, name, source path, default cwd, and definition body.
-- `workflow_instances`: workflow instance ID, workflow ID, status, context, timestamps, and error.
+- `schema_migrations`: applied schema migrations.
+- `workflow_types`: workflow ID and latest immutable version.
+- `workflow_versions`: versioned workflow name, description, source path, default cwd, body, body hash, and creation time.
+- `workflow_definitions`: latest-definition compatibility table retained during the versioning transition.
+- `workflow_instances`: workflow instance ID, workflow ID, workflow version, status, context, timestamps, and error.
 - `node_instances`: per-workflow-instance node state, timestamps, error, and output.
 - `event_instances`: external events sent to a workflow instance and node instance.
 - `workflow_logs`: workflow-instance and node-instance logs emitted by scheduler and command execution.
 
-The daemon creates or upgrades the schema at startup. Pending and running work is recoverable because state changes are committed before scheduling continues.
+The daemon creates or upgrades the schema at startup. Migrations are recorded in `schema_migrations`; if a database has a newer schema than the binary supports, the daemon refuses to start. For file-backed SQLite databases, the store creates a backup before applying pending migrations. Pending and running work is recoverable because state changes are committed before scheduling continues.
+
+Loading a changed workflow definition creates a new immutable version. Creating an instance without a version uses the latest version; creating with a version pins the instance to that historical body. Runtime execution always resolves definitions by `(workflow_id, workflow_version)`, so later loads do not change already-created instances.
 
 ## Workflow DSL
 
@@ -93,33 +100,33 @@ The current scheduler holds a workflow-instance-level lock and continuously adva
 Conditional branches use node-level `if` expressions:
 
 ```yaml
-id: review_branch_flow
+id: release_gate_flow
 nodes:
-  - id: draft
+  - id: smoke_tests
     run:
       command: sh
-      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+      args: ["-c", "echo run smoke tests for: {{ workflow.version }}"]
 
-  - id: review
-    needs: [draft]
+  - id: approval
+    needs: [smoke_tests]
     wait_event: true
 
-  - id: publish
-    needs: [review]
-    if: events.review.approved == true
+  - id: deploy
+    needs: [approval]
+    if: events.approval.approved == true
     run:
       command: sh
-      args: ["-c", "echo publish"]
+      args: ["-c", "echo deploy {{ workflow.version }}"]
 
-  - id: revise
-    needs: [review]
-    if: events.review.approved != true
+  - id: rollback_note
+    needs: [approval]
+    if: events.approval.approved != true
     run:
       command: sh
-      args: ["-c", "echo revise"]
+      args: ["-c", "echo keep {{ workflow.version }} unreleased"]
 ```
 
-The first condition evaluator is intentionally small. It supports `==` and `!=` against workflow context paths, booleans, quoted strings, and numbers. `workflow.` is optional for context paths, so `workflow.events.review.approved == true` and `events.review.approved == true` are equivalent.
+The first condition evaluator is intentionally small. It supports `==` and `!=` against workflow context paths, booleans, quoted strings, and numbers. `workflow.` is optional for context paths, so `workflow.events.approval.approved == true` and `events.approval.approved == true` are equivalent.
 
 Condition false marks the node `skipped`. If a dependency is `failed`, `canceled`, or `blocked`, downstream nodes become `blocked`.
 

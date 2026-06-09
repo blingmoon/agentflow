@@ -1,0 +1,22 @@
+id: research_brief_flow
+name: Research Brief Flow
+nodes:
+  - id: collect_notes
+    name: Collect Notes
+    run:
+      command: sh
+      args: ["-c", "echo collect notes for: {{ workflow.topic }}"]
+
+  - id: summarize
+    name: Summarize
+    needs: [collect_notes]
+    run:
+      command: sh
+      args: ["-c", "echo summarize audience: {{ workflow.audience }}"]
+
+  - id: archive
+    name: Archive
+    needs: [summarize]
+    run:
+      command: sh
+      args: ["-c", "echo archive research brief"]

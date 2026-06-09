@@ -16,7 +16,7 @@ fi
 
 if [ ! -x "$BIN" ]; then
   echo "agentflow MCP install: executable not found: $BIN" >&2
-  echo "Install agentflow first or set AGENTFLOW_BIN=/absolute/path/to/agentflow." >&2
+  echo "Install agentflow first or set AGENTFLOW_BIN=<path-to-agentflow>." >&2
   exit 1
 fi
 
@@ -113,4 +113,3 @@ case "$AGENT" in
     exit 2
     ;;
 esac
-

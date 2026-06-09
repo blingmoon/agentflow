@@ -98,8 +98,8 @@ func handle(req request, call APICall) response {
 
 func tools() []map[string]any {
 	return []map[string]any{
-		tool("workflow_load", "Load a YAML or JSON workflow definition", map[string]any{"path": schemaString("Workflow file path")}),
-		tool("workflow_create", "Create a workflow instance", map[string]any{"workflow_id": schemaString("Workflow ID"), "context": map[string]any{"type": "object"}}),
+		tool("workflow_load", "Load a YAML or JSON workflow definition", map[string]any{"path": schemaString("Workflow file path"), "content": schemaString("Inline workflow YAML or JSON"), "description": schemaString("Workflow version description")}),
+		tool("workflow_create", "Create a workflow instance", map[string]any{"workflow_id": schemaString("Workflow ID"), "workflow_version": map[string]any{"type": "integer"}, "context": map[string]any{"type": "object"}}),
 		tool("workflow_status", "Get workflow instance status", map[string]any{"id": schemaString("Workflow instance ID")}),
 		tool("workflow_send_event", "Send an external event to a waiting node instance", map[string]any{"id": schemaString("Workflow instance ID"), "node_id": schemaString("Node ID"), "event": map[string]any{"type": "object"}}),
 		tool("workflow_logs", "Get workflow instance logs", map[string]any{"id": schemaString("Workflow instance ID")}),
@@ -110,7 +110,7 @@ func tools() []map[string]any {
 func tool(name, description string, props map[string]any) map[string]any {
 	required := make([]string, 0, len(props))
 	for key := range props {
-		if key != "context" && key != "event" {
+		if key != "context" && key != "event" && key != "content" && key != "description" && key != "path" && key != "workflow_version" {
 			required = append(required, key)
 		}
 	}
@@ -138,25 +138,28 @@ func callTool(params json.RawMessage, call APICall) (toolResult, error) {
 	switch p.Name {
 	case "workflow_load":
 		var args struct {
-			Path string `json:"path"`
+			Path        string `json:"path"`
+			Content     string `json:"content"`
+			Description string `json:"description"`
 		}
 		if err := json.Unmarshal(p.Arguments, &args); err != nil {
 			return toolResult{}, err
 		}
 		var out api.LoadWorkflowResponse
-		err := call(http.MethodPost, "/v1/workflows/load", api.LoadWorkflowRequest{Path: args.Path}, &out)
+		err := call(http.MethodPost, "/v1/workflows/load", api.LoadWorkflowRequest{Path: args.Path, Content: args.Content, Description: args.Description, Source: "mcp-inline.yaml"}, &out)
 		data = out
 		return textResult(data), err
 	case "workflow_create":
 		var args struct {
-			WorkflowID string          `json:"workflow_id"`
-			Context    json.RawMessage `json:"context"`
+			WorkflowID      string          `json:"workflow_id"`
+			WorkflowVersion int             `json:"workflow_version"`
+			Context         json.RawMessage `json:"context"`
 		}
 		if err := json.Unmarshal(p.Arguments, &args); err != nil {
 			return toolResult{}, err
 		}
 		var out api.CreateWorkflowInstanceResponse
-		err := call(http.MethodPost, "/v1/workflow-instances", api.CreateWorkflowInstanceRequest{WorkflowID: args.WorkflowID, Context: args.Context}, &out)
+		err := call(http.MethodPost, "/v1/workflow-instances", api.CreateWorkflowInstanceRequest{WorkflowID: args.WorkflowID, WorkflowVersion: args.WorkflowVersion, Context: args.Context}, &out)
 		data = out
 		return textResult(data), err
 	case "workflow_status":

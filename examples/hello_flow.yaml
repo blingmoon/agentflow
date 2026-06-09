@@ -1,9 +1,0 @@
-id: hello_flow
-name: Hello Flow
-nodes:
-  - id: hello
-    name: Hello
-    run:
-      command: sh
-      args: ["-c", "echo Hello {{ workflow.name }}"]
-

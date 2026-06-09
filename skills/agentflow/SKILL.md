@@ -44,19 +44,22 @@ agentflow assumes one daemon per SQLite database. Its scheduler uses daemon-loca
 4. If a node is waiting, use `workflow_send_event` with the waiting node ID.
 5. Use `workflow_logs` whenever status is unclear or a node fails.
 
+Loaded workflow definitions are immutable versions. Creating by workflow ID uses the latest version unless a specific workflow version is provided by the tool/API.
+
 ## Definition Guidance
 
 Use command nodes for local execution and `wait_event: true` for human, agent, or callback input. Dependencies are explicit: a node without `needs` is a root node and does not wait for earlier nodes just because it appears later in the file. Use `needs` whenever a node must wait for another node.
 
 ```yaml
-id: review_flow
+id: human_review_flow
 nodes:
   - id: draft
     run:
       command: sh
-      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+      args: ["-c", "echo draft change: {{ workflow.change }}"]
 
   - id: review
+    needs: [draft]
     wait_event: true
 ```
 
@@ -65,30 +68,30 @@ Template values use `{{ workflow.key }}` from the workflow instance context.
 Use `needs` plus `if` for agent-visible branches. Event payloads sent to a wait node are stored under `events.<node_id>`.
 
 ```yaml
-id: review_branch_flow
+id: release_gate_flow
 nodes:
-  - id: draft
+  - id: smoke_tests
     run:
       command: sh
-      args: ["-c", "echo Draft topic: {{ workflow.topic }}"]
+      args: ["-c", "echo run smoke tests for: {{ workflow.version }}"]
 
-  - id: review
-    needs: [draft]
+  - id: approval
+    needs: [smoke_tests]
     wait_event: true
 
-  - id: publish
-    needs: [review]
-    if: events.review.approved == true
+  - id: deploy
+    needs: [approval]
+    if: events.approval.approved == true
     run:
       command: sh
-      args: ["-c", "echo publish"]
+      args: ["-c", "echo deploy {{ workflow.version }}"]
 
-  - id: revise
-    needs: [review]
-    if: events.review.approved != true
+  - id: rollback_note
+    needs: [approval]
+    if: events.approval.approved != true
     run:
       command: sh
-      args: ["-c", "echo revise"]
+      args: ["-c", "echo keep {{ workflow.version }} unreleased"]
 ```
 
 Conditions currently support `==` and `!=` over context paths, booleans, quoted strings, and numbers. Conditional false means the node is `skipped`; dependency failure means downstream nodes become `blocked`.

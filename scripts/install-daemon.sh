@@ -14,7 +14,7 @@ if [ -z "$BIN" ]; then
 fi
 
 if [ ! -x "$BIN" ]; then
-  echo "agentflow daemon install: executable not found: $BIN" >&2
+  echo "agentflow service install: executable not found: $BIN" >&2
   exit 1
 fi
 
@@ -34,7 +34,6 @@ case "$(uname -s)" in
   <key>ProgramArguments</key>
   <array>
     <string>$BIN</string>
-    <string>daemon</string>
     <string>run</string>
     <string>--db</string>
     <string>$DB</string>
@@ -66,7 +65,7 @@ EOF
 Description=agentflow local daemon
 
 [Service]
-ExecStart=$BIN daemon run --db $DB --addr $ADDR
+ExecStart=$BIN run --db $DB --addr $ADDR
 Restart=always
 RestartSec=2
 
@@ -79,8 +78,7 @@ EOF
     ;;
   *)
     echo "Automatic daemon service install is only supported on macOS and Linux." >&2
-    echo "Run manually: $BIN daemon run --db $DB --addr $ADDR" >&2
+    echo "Run manually: $BIN run --db $DB --addr $ADDR" >&2
     exit 1
     ;;
 esac
-

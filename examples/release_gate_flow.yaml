@@ -1,0 +1,29 @@
+id: release_gate_flow
+name: Release Gate Flow
+nodes:
+  - id: smoke_tests
+    name: Smoke Tests
+    run:
+      command: sh
+      args: ["-c", "echo run smoke tests for: {{ workflow.version }}"]
+
+  - id: approval
+    name: Approval
+    needs: [smoke_tests]
+    wait_event: true
+
+  - id: deploy
+    name: Deploy
+    needs: [approval]
+    if: events.approval.approved == true
+    run:
+      command: sh
+      args: ["-c", "echo deploy {{ workflow.version }}"]
+
+  - id: rollback_note
+    name: Rollback Note
+    needs: [approval]
+    if: events.approval.approved != true
+    run:
+      command: sh
+      args: ["-c", "echo keep {{ workflow.version }} unreleased"]

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agentflow</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap topbar">
+      <div>
+        <h1>agentflow</h1>
+        <div class="subtle">Local workflow runtime status</div>
+      </div>
+      <div id="daemon-state" class="state"><span class="dot"></span><span>loading</span></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="error" class="panel error"></div>
+    <section class="grid" aria-label="System metrics">
+      <div class="panel">
+        <div class="metric-label">Workflows</div>
+        <div id="workflow-definitions" class="metric-value">0</div>
+      </div>
+      <div class="panel">
+        <div class="metric-label">Instances</div>
+        <div id="workflow-instances" class="metric-value">0</div>
+      </div>
+      <div class="panel">
+        <div class="metric-label">Runnable</div>
+        <div id="runnable-instances" class="metric-value">0</div>
+      </div>
+      <div class="panel">
+        <div class="metric-label">Waiting</div>
+        <div id="waiting-instances" class="metric-value">0</div>
+      </div>
+    </section>
+    <section class="split">
+      <div class="panel">
+        <h2 class="section-title">Instance Status</h2>
+        <div id="status-list"></div>
+      </div>
+      <div class="panel">
+        <h2 class="section-title">Daemon</h2>
+        <div class="details">
+          <div class="detail-row"><span>Status</span><span id="detail-status">loading</span></div>
+          <div class="detail-row"><span>API</span><span id="detail-api">/v1/status</span></div>
+          <div class="detail-row"><span>Updated</span><span id="detail-updated">-</span></div>
+          <div class="detail-row"><span>Refresh</span><span>5s</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="workspace">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="section-title">Workflow Instances</h2>
+          <button id="refresh-button" class="button" type="button">Refresh</button>
+        </div>
+        <div id="instances-empty" class="empty">No workflow instances yet.</div>
+        <div class="table-wrap">
+          <table id="instances-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Workflow</th>
+                <th>Version</th>
+                <th>Status</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody id="instances-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel detail-panel">
+        <div class="panel-head">
+          <h2 class="section-title">Instance Detail</h2>
+          <span id="selected-instance" class="subtle">Select an instance</span>
+        </div>
+        <div id="detail-empty" class="empty">Choose a workflow instance to inspect its DAG, context, logs, and events.</div>
+        <div id="detail-content" class="detail-content">
+          <div class="detail-grid">
+            <div>
+              <h3 class="minor-title">DAG</h3>
+              <div class="dag-graph-wrap">
+                <svg id="dag-graph" class="dag-graph" role="img" aria-label="Workflow DAG graph"></svg>
+              </div>
+              <div id="dag-list" class="dag-list"></div>
+            </div>
+            <div>
+              <h3 class="minor-title">Send Event</h3>
+              <div id="event-empty" class="empty compact">No waiting event node is currently available.</div>
+              <form id="event-form" class="event-form">
+                <label for="event-node">Node</label>
+                <select id="event-node"></select>
+                <label for="event-body">Event JSON</label>
+                <textarea id="event-body" rows="6">{ "approved": true }</textarea>
+                <button class="button primary" type="submit">Send Event</button>
+                <div id="event-message" class="form-message"></div>
+              </form>
+            </div>
+          </div>
+          <div class="detail-grid">
+            <div>
+              <h3 class="minor-title">Context</h3>
+              <pre id="context-view" class="code-block"></pre>
+            </div>
+            <div>
+              <h3 class="minor-title">Logs</h3>
+              <div id="logs-list" class="logs-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
