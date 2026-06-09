@@ -367,6 +367,7 @@ The MCP server exposes:
 - `workflow_cancel`
 
 MCP tools call the local daemon API. Start `agentflow start` before using them, or use `agentflow run` for a foreground development session.
+`workflow_load` accepts either a path or inline workflow content plus an optional description. `workflow_create` uses the latest workflow version by default and can create from a specific version when provided.
 
 ## Development
 

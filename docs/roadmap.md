@@ -86,8 +86,8 @@ These require more design work but still fit the local-first positioning.
 These are useful but should not distract from proving the core agent workflow value.
 
 - Web UI:
-  - Local dashboard for workflow instances, node instances, logs, events, and context.
-  - Workflow graph visualization.
+  - Improve the local dashboard with search, filters, and compact version-aware tables.
+  - Add richer workflow graph diagnostics and timeline views.
 - Scheduling:
   - Cron-like scheduled workflow instances.
   - Delayed event or delayed node execution.

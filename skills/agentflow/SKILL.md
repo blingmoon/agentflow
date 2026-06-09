@@ -20,31 +20,50 @@ Prefer the `agentflow` MCP tools when they are available:
 
 Use the CLI as a fallback for debugging or when MCP tools are unavailable.
 
+Useful CLI fallback commands:
+
+- `agentflow status`
+- `agentflow workflow list`
+- `agentflow workflow versions <workflow_id>`
+- `agentflow workflow show <workflow_id> --version <version>`
+- `agentflow instance list`
+- `agentflow instance status <workflow_instance_id>`
+
 ## Preconditions
 
 Before using MCP tools, the local daemon should be running:
 
 ```sh
-agentflow daemon run --db ~/.agentflow/agentflow.db
+agentflow start
 ```
 
-If the daemon is installed as a user service, verify it with:
+For foreground development or debugging:
 
 ```sh
-curl http://127.0.0.1:8947/healthz
+agentflow run --db ~/.agentflow/agentflow.db
+```
+
+Verify it with:
+
+```sh
+agentflow status
 ```
 
 agentflow assumes one daemon per SQLite database. Its scheduler uses daemon-local workflow instance locks, so multiple workflow instances can advance concurrently inside one daemon, but two daemons pointed at the same DB can still duplicate work.
 
 ## Workflow Pattern
 
-1. Load the workflow YAML/JSON with `workflow_load`.
+1. Load the workflow YAML/JSON with `workflow_load`, using either a path or inline content.
 2. Create a workflow instance with `workflow_create` and a JSON context object.
 3. Poll `workflow_status` until the workflow instance is `succeeded`, `failed`, `canceled`, or `waiting`.
 4. If a node is waiting, use `workflow_send_event` with the waiting node ID.
 5. Use `workflow_logs` whenever status is unclear or a node fails.
 
-Loaded workflow definitions are immutable versions. Creating by workflow ID uses the latest version unless a specific workflow version is provided by the tool/API.
+Loaded workflow definitions are immutable versions. Creating by workflow ID uses the latest version unless a specific workflow version is provided by the tool/API. When loading a changed workflow, include a short description of why this version exists when the caller provides that context.
+
+For quick ad hoc runs, prefer inline JSON instead of creating tiny temporary files. The CLI supports `--context '{"key":"value"}'`, `--event '{"approved":true}'`, `--context-file`, and `--event-file`.
+
+The local dashboard is available at `http://127.0.0.1:8947/ui` and can show workflow instances, node DAG state, context, logs, and waiting event forms.
 
 ## Definition Guidance
 

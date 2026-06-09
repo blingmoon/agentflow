@@ -10,12 +10,13 @@ The first version supports:
 
 - A local daemon with SQLite persistence.
 - A CLI that talks to the daemon API.
+- A local Web UI served by the daemon for status and instance inspection.
 - A single-process goroutine scheduler with an in-daemon worker queue.
 - YAML/JSON workflow definitions.
 - Command nodes and external-event wait nodes.
 - An MCP stdio server that exposes workflow tools through the daemon API.
 
-The first version does not implement clusters, a child-process worker pool, a web UI, a complex plugin system, scheduled jobs, or a general Temporal replacement.
+The first version does not implement clusters, a child-process worker pool, a complex plugin system, scheduled jobs, or a general Temporal replacement.
 
 ## Architecture
 
@@ -41,11 +42,15 @@ The MVP HTTP API includes:
 - `GET /v1/workflows`
 - `GET /v1/workflows/{id}/versions`
 - `GET /v1/workflows/{id}/versions/{version}`
+- `GET /v1/status`
 - `POST /v1/workflow-instances`
+- `GET /v1/workflow-instances`
 - `GET /v1/workflow-instances/{id}`
 - `POST /v1/workflow-instances/{id}/events`
 - `GET /v1/workflow-instances/{id}/logs`
 - `POST /v1/workflow-instances/{id}/cancel`
+- `POST /v1/shutdown`
+- `GET /ui`
 - `GET /healthz`
 
 ## SQLite Schema
