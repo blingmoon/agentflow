@@ -18,7 +18,7 @@ flowchart TD
 
 ```sh
 agentflow workflow load examples/research_brief_flow.yaml
-agentflow instance create --workflow research_brief_flow --context examples/research_brief_context.json
+agentflow instance create --workflow research_brief_flow --context-file examples/research_brief_context.json
 agentflow instance status <workflow_instance_id>
 agentflow instance logs <workflow_instance_id>
 ```
@@ -37,9 +37,9 @@ flowchart TD
 
 ```sh
 agentflow workflow load examples/human_review_flow.yaml
-agentflow instance create --workflow human_review_flow --context examples/human_review_context.json
+agentflow instance create --workflow human_review_flow --context-file examples/human_review_context.json
 agentflow instance status <workflow_instance_id>
-agentflow instance event <workflow_instance_id> --node review --event examples/human_review_event.json
+agentflow instance event <workflow_instance_id> --node review --event-file examples/human_review_event.json
 agentflow instance status <workflow_instance_id>
 agentflow instance logs <workflow_instance_id>
 ```
@@ -61,9 +61,9 @@ flowchart TD
 
 ```sh
 agentflow workflow load examples/release_gate_flow.yaml
-agentflow instance create --workflow release_gate_flow --context examples/release_gate_context.json
+agentflow instance create --workflow release_gate_flow --context-file examples/release_gate_context.json
 agentflow instance status <workflow_instance_id>
-agentflow instance event <workflow_instance_id> --node approval --event examples/release_gate_approved_event.json
+agentflow instance event <workflow_instance_id> --node approval --event-file examples/release_gate_approved_event.json
 agentflow instance status <workflow_instance_id>
 agentflow instance logs <workflow_instance_id>
 ```

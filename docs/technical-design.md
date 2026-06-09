@@ -180,6 +180,8 @@ Command execution is at-least-once across daemon shutdown. A command interrupted
 
 Each tool calls the local daemon API instead of accessing SQLite directly.
 
+`workflow_load` accepts either a repository file path or inline workflow content. It can also carry an optional description that is stored with the created workflow version. `workflow_create` accepts an optional workflow version; if omitted, the daemon creates the instance from the latest loaded version.
+
 ## Test Strategy
 
 Tests cover:

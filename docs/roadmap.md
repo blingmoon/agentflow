@@ -8,6 +8,20 @@ agentflow should become a local async workflow runtime for agents: durable, insp
 
 The project should stay focused on local agent workflows. It should not drift into a general Temporal replacement or a cloud orchestration platform.
 
+## Completed Baseline
+
+These capabilities are already part of the current baseline and should not be treated as future scope:
+
+- Local daemon with CLI, HTTP API, MCP server, and local dashboard.
+- Durable SQLite workflow instances, node state, logs, external events, and schema migrations.
+- Versioned workflow definitions with descriptions, history listing, and pinned instance creation.
+- DAG dependencies with `needs`, conditional branches with `if`, and explicit wait-event nodes.
+- `agentflow install`, `start`, `run`, `stop`, `status`, and `update`.
+- `workflow load`, `workflow list`, `workflow versions`, `workflow show`, `instance list`, `instance status`, `instance event`, and `instance logs`.
+- Inline workflow, context, and event input for ad hoc CLI usage.
+- Three executable examples with Mermaid flowcharts.
+- Codex skill and MCP integration docs.
+
 ## Near-Term Goals
 
 These are the next capabilities that make the current MVP more useful without changing the core architecture.
@@ -17,18 +31,15 @@ These are the next capabilities that make the current MVP more useful without ch
   - Verify `install.sh` and `install-all.sh` against real release assets.
   - Add uninstall scripts for daemon service, MCP config, and Codex skill.
 - Daemon operations:
-  - Improve `agentflow status`.
+  - Show DB path, schema version, service mode, and scheduler health in `agentflow status`.
   - Improve `agentflow stop` for supported local service managers.
-  - Improve health output with DB path, scheduler state, and version.
 - Workflow usability:
   - Improve `workflow list`, `workflow show`, and `instance list` with compact table output.
   - Add workflow version diff and rollback-friendly inspection.
   - Add better validation errors for unknown template keys, duplicate IDs, and invalid node shapes.
-  - Expand examples and docs for DAG `needs` and conditional `if` branches.
-  - Add examples for research, code review, and human approval flows.
 - MCP quality:
-  - Add MCP server instructions so agents know the intended workflow loop.
   - Add structured output for tool results instead of text-only JSON.
+  - Add workflow list/version tools so MCP clients do not need to infer existing workflow state from CLI output.
   - Keep Claude Code as the primary non-Codex MCP target.
 - Runtime safety:
   - Add command timeout per node.
@@ -47,7 +58,7 @@ These features define the product value beyond wrapping shell commands.
   - Waiting nodes should expose expected input hints to agents.
   - Events should be queryable and auditable.
 - Agent workflow templates:
-  - Provide reusable workflow templates for research, coding, review, and release tasks.
+  - Promote proven examples into reusable workflow templates for research, coding, review, and release tasks.
   - Allow agents to instantiate templates with context rather than generate YAML from scratch every time.
 - Context evolution:
   - Support explicit context updates between nodes.
@@ -88,6 +99,7 @@ These are useful but should not distract from proving the core agent workflow va
 - Web UI:
   - Improve the local dashboard with search, filters, and compact version-aware tables.
   - Add richer workflow graph diagnostics and timeline views.
+  - Add workflow version selectors and history views for workflow and instance pages.
 - Scheduling:
   - Cron-like scheduled workflow instances.
   - Delayed event or delayed node execution.
